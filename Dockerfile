@@ -10,6 +10,15 @@ COPY . /app
 # Install dependencies (We removed pywin32)
 RUN pip install flask requests
 
+# Create a non-root user
+RUN adduser --disabled-password --uid 1000 flaskuser
+
+# Change ownership of app files
+RUN chown -R flaskuser:flaskuser /app
+
+# Switch to non-root user
+USER flaskuser
+
 # Expose the port Flask runs on
 EXPOSE 5000
 
