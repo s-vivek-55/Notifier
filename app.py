@@ -21,7 +21,7 @@ EMAILS_FILE = 'user_emails.json'
 
 # ================= SMTP CONFIGURATION =================
 SMTP_SERVER = os.getenv('SMTP_SERVER', 'mailgate.uswc.uswest.com') 
-SMTP_PORT = int(os.getenv('SMTP_PORT', 587))  # Port 587 avoids permission errors
+SMTP_PORT = int(os.getenv('SMTP_PORT', 587)) 
 SENDER_EMAIL = os.getenv('SENDER_EMAIL', 'SV-ChangeNotifier@lumen.com')
 SENDER_PASSWORD = os.getenv('SENDER_PASSWORD', '') 
 
@@ -166,7 +166,6 @@ def verify_login():
     try:
         cookie, token = load_secrets()
         if not cookie: return jsonify({'status': 'error', 'message': 'No config found.'})
-        # Test connection by fetching 1 user
         res = requests.get(f"{SNOW_INSTANCE}/api/now/table/sys_user?sysparm_limit=1", headers=get_headers(cookie, token))
         if res.status_code == 200: return jsonify({'status': 'success', 'message': '✅ Connection Successful!'})
         return jsonify({'status': 'error', 'message': f'❌ Failed: {res.status_code} (Check Token)'})
@@ -174,7 +173,6 @@ def verify_login():
 
 @app.route('/save_manual_config', methods=['POST'])
 def save_config():
-    """Saves COOKIE and TOKEN to config.json"""
     data = request.json
     try:
         with open(CONFIG_FILE, 'w') as f: 
@@ -225,10 +223,10 @@ def run_change_check():
     try:
         with open(EMAILS_FILE, 'r') as f: local_emails = json.load(f)
         cuid_list = ','.join(local_emails.keys())
-        query = f"active=false^u_requester.u_cuidIN{cuid_list}^state=11"
+        query = f"active=true^u_requester.u_cuidIN{cuid_list}^state=2"
         res = requests.get(f"{SNOW_INSTANCE}/api/now/table/change_request", 
                            headers=get_headers(cookie, token), 
-                           params={'sysparm_query': query, 'sysparm_limit': '2', 'sysparm_fields': 'number,short_description,end_date,sys_id,state,u_requester,u_requester.link,u_requester.u_cuid'})
+                           params={'sysparm_query': query, 'sysparm_fields': 'number,short_description,end_date,sys_id,state,u_requester,u_requester.link,u_requester.u_cuid'})
         
         tickets = res.json().get('result', [])
         logs.append(f"Found {len(tickets)} active tickets.")
@@ -236,39 +234,50 @@ def run_change_check():
         for t in tickets:
             num = t.get('number')
             end_str = t.get('end_date')
-            if not end_str: continue
+            short_desc = t.get('short_description', 'No Description')
+            
+            # --- NEW: LOG TICKET DETAILS IMMEDIATELY ---
+            logs.append(f"ℹ️ Checking {num}: {short_desc}")
+
+            if not end_str: 
+                logs.append(f"   ⚠️ Skipping {num}: No End Date.")
+                continue
             
             diff = (datetime.utcnow() - datetime.strptime(end_str, '%Y-%m-%d %H:%M:%S')).total_seconds() / 3600.0
+            
             if diff > 1:
                 duration = f"{diff:.1f} Hours" if diff < 24 else f"{diff/24:.1f} Days"
                 cuid = t.get('u_requester.u_cuid') or get_cuid_from_link(t.get('u_requester', {}).get('link'), cookie, token)
                 
                 status = "❌ Not Sent"
                 if cuid:
-                    logs.append(f"🔍 Hierarchy for {cuid}...")
+                    logs.append(f"   🔍 Fetching hierarchy for {cuid}...")
                     u_email, cc, h_logs = fetch_user_hierarchy(cuid, cookie, token)
                     logs.extend(h_logs)
                     
                     if not u_email: u_email = local_emails.get(cuid)
                     
                     if u_email:
-                        body = f"<h3>Overdue by {duration}</h3>Ticket: {num}<br>Summary: {t.get('short_description')}"
+                        body = f"<h3>Overdue by {duration}</h3>Ticket: {num}<br>Summary: {short_desc}"
                         if send_smtp_email(u_email, f"ACTION REQUIRED: {num}", body, cc):
                             status = "✅ Sent"
-                            logs.append(f"✅ {num}: Sent to {u_email}")
+                            logs.append(f"   ✅ Email sent to {u_email}")
                         else:
                             status = "❌ Failed"
-                            logs.append(f"❌ {num}: SMTP Failed")
+                            logs.append(f"   ❌ SMTP Failed")
                     else:
-                        logs.append(f"❌ {num}: No email found for CUID")
+                        logs.append(f"   ❌ No email found for CUID")
                 else:
-                    logs.append(f"❌ {num}: CUID missing")
+                    logs.append(f"   ❌ CUID missing")
                 
-                # Add to results regardless of status
                 results.append({
                     'ticket': num, 'status': safe_get(t, 'state'), 
                     'requester': safe_get(t, 'u_requester'), 'duration': duration, 'email_result': status
                 })
+            else:
+                # --- NEW: LOG IF NOT OVERDUE ---
+                logs.append(f"   ------ Not overdue yet (Diff: {diff:.2f} hrs)")
+
     except Exception as e: return jsonify({'status': 'error', 'message': str(e)})
     return jsonify({'status': 'success', 'message': 'Check Complete', 'logs': logs, 'generated_emails': results})
 
@@ -293,26 +302,31 @@ def run_incident_check():
         for t in tickets:
             num = t.get('number')
             opened_str = t.get('opened_at')
+            short_desc = t.get('short_description', 'No Description')
+
+            # --- NEW: LOG INCIDENT DETAILS IMMEDIATELY ---
+            logs.append(f"ℹ️ Checking {num}: {short_desc}")
+
             if not opened_str: continue
             
             diff = (datetime.utcnow() - datetime.strptime(opened_str, '%Y-%m-%d %H:%M:%S')).total_seconds() / 3600.0
             
-            if diff > 4.0: # 4 Hour Threshold
+            if diff > 4.0: 
                 grp_name = t.get('assignment_group', {}).get('display_value', 'Unknown')
                 recipient = get_incident_recipient(grp_name)
                 
                 body = f"""
                 <h3 style="color:red;">Stale Incident Alert (> {int(diff)} Hours)</h3>
-                <p><b>Incident:</b> {num}<br><b>Group:</b> {grp_name}<br><b>Summary:</b> {t.get('short_description')}</p>
+                <p><b>Incident:</b> {num}<br><b>Group:</b> {grp_name}<br><b>Summary:</b> {short_desc}</p>
                 <p><a href="{SNOW_INSTANCE}/nav_to.do?uri=incident.do?sys_id={t.get('sys_id')}">Open Ticket</a></p>
                 """
                 
                 status = "❌ Failed"
                 if send_smtp_email(recipient, f"URGENT: Stale Incident {num}", body):
                     status = "✅ Sent"
-                    logs.append(f"✅ {num}: Alert sent to {recipient}")
+                    logs.append(f"   ✅ Alert sent to {recipient}")
                 else:
-                    logs.append(f"❌ {num}: SMTP Failed")
+                    logs.append(f"   ❌ SMTP Failed")
 
                 results.append({
                     'ticket': num, 
@@ -320,6 +334,8 @@ def run_incident_check():
                     'age': f"{diff:.1f} Hrs", 
                     'email_result': status
                 })
+            else:
+                logs.append(f"   ------ Not stale yet (Age: {diff:.2f} hrs)")
     
     except Exception as e: return jsonify({'status': 'error', 'message': str(e)})
     return jsonify({'status': 'success', 'message': 'Check Complete', 'logs': logs, 'generated_emails': results})
