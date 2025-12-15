@@ -19,6 +19,8 @@ spec:
       imagePullSecrets:
         - name: "{{ .Values.imagePullSecrets }}"
       serviceAccountName: {{ include "changenotifier.serviceAccountName" . }}
+      securityContext:
+        runAsNonRoot: false
       {{- if .Values.appdynamics.enabled }}
       # AppDynamics Init Container (optional)
       initContainers:
