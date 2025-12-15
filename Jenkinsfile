@@ -119,7 +119,6 @@ pipeline {
                             helm upgrade --install ${helmReleaseName} ${helmChartPath} \
                                 --kube-context=${env.K8S_CONTEXT} \
                                 --namespace=${namespace} \
-                                --create-namespace \
                                 --values ${helmChartPath}/values.yaml \
                                 --set image.version=${env.IMAGE_TAG} \
                                 --set timestamp=${env.BUILD_TIMESTAMP} \
