@@ -112,6 +112,19 @@ pipeline {
                             kubectl get pods -n ${namespace} -l app.kubernetes.io/name=changenotifier -o name --context=${env.K8S_CONTEXT} 2>/dev/null | xargs -r kubectl delete -n ${namespace} --context=${env.K8S_CONTEXT} 2>/dev/null || echo 'Pod deletion skipped (RBAC or none found)'
                         """
                         
+                        // Check for and cleanup any pending Helm releases
+                        sh """
+                            echo 'Checking Helm release status...'
+                            helm list --kube-context=${env.K8S_CONTEXT} --namespace=${namespace} -a | grep ${helmReleaseName} || true
+                            
+                            # If a release is stuck in pending state, uninstall it
+                            if helm status ${helmReleaseName} --kube-context=${env.K8S_CONTEXT} --namespace=${namespace} 2>/dev/null | grep -q 'STATUS: pending'; then
+                                echo 'Found pending release, cleaning up...'
+                                helm uninstall ${helmReleaseName} --kube-context=${env.K8S_CONTEXT} --namespace=${namespace} || true
+                                sleep 5
+                            fi
+                        """
+                        
                         // Update Helm dependencies if any
                         sh "helm dependency update ${helmChartPath} || true"
                         
@@ -151,7 +164,7 @@ pipeline {
                 // Cleanup
                 sh """
                     docker rmi ${env.DOCKER_REGISTRY}/${env.DOCKER_REPO}:${env.IMAGE_TAG} || true
-                    docker rmi ${env.DOCKER_REGISTRY}/${env.DOCKER_REPO}:${env.APP_ACTIVE_PROFILE}-latest || true
+                    docker rmi ${env.DOCKER_REGISTRY}/${env.DOCKER_REPO}:latest || true
                 """
                 cleanWs()
             }
