@@ -204,13 +204,12 @@ def get_cuid_from_user_link(user_link, cookie, token):
     except: pass
     return None
 
-# ================= SMTP EMAIL FUNCTION =================
+# ================= SMTP EMAIL FUNCTION (Testing Mode) =================
 def send_smtp_email(ticket, cuid, requester_name, status_label, duration_msg):
     try:
-        recipient_email = USER_EMAILS.get(cuid.upper(), "your.email@lumen.com")
-        
-        # Define CC List
-        cc_list = ["manager.name@lumen.com"]
+        # --- HARDCODED FOR TESTING ---
+        recipient_email = "Sompalli.VivekChowdary@lumen.com"
+        cc_list = ["Sompalli.VivekChowdary@lumen.com"]
         
         ticket_num = safe_get_value(ticket, 'number')
         sys_id = safe_get_value(ticket, 'sys_id')
@@ -219,32 +218,34 @@ def send_smtp_email(ticket, cuid, requester_name, status_label, duration_msg):
         ticket_url = f"{SNOW_INSTANCE}/nav_to.do?uri=change_request.do?sys_id={sys_id}"
 
         msg = MIMEMultipart('alternative')
-        msg['Subject'] = f"ACTION REQUIRED: {status_label} Change Request {ticket_num}"
+        msg['Subject'] = f"TEST: {status_label} Change Request {ticket_num}"
         msg['From'] = SENDER_EMAIL
         msg['To'] = recipient_email
-        msg['Cc'] = ", ".join(cc_list) 
+        msg['Cc'] = ", ".join(cc_list)
         msg['X-Priority'] = '1' 
 
         html_body = f"""
         <html><body>
-        <h3 style="color:red;">{status_label} Change Request by {duration_msg}</h3>
+        <h3 style="color:red;">TESTING MODE: {status_label} Change Request</h3>
         <p><b>Hello {requester_name},</b></p>
-        <p>The following ticket is past its planned end time by <b>{duration_msg}</b>.</p>
+        <p>This is a test email sent to {recipient_email}.</p>
         <table border="1" cellpadding="5" style="border-collapse:collapse; font-family:Arial;">
             <tr><td><b>Ticket:</b></td><td><a href="{ticket_url}">{ticket_num}</a></td></tr>
             <tr><td><b>Requester:</b></td><td>{requester_name} (CUID: {cuid})</td></tr>
             <tr><td><b>Planned End:</b></td><td>{end_date}</td></tr>
             <tr><td><b>Summary:</b></td><td>{short_desc}</td></tr>
         </table>
-        <p><b>Please close or cancel this request immediately.</b></p>
-        <p><a href="{ticket_url}">Click here to open ticket</a></p>
         </body></html>
         """
         msg.attach(MIMEText(html_body, 'html'))
+
         all_recipients = [recipient_email] + cc_list
 
-        print(f"Connecting to SMTP: {SMTP_SERVER}:{SMTP_PORT}...")
+        print(f"DEBUG: Connecting to {SMTP_SERVER}:{SMTP_PORT}...")
+        
+        # --- DEBUG MODE ACTIVE ---
         server = smtplib.SMTP(SMTP_SERVER, SMTP_PORT)
+        server.set_debuglevel(1) # This prints the server conversation to your terminal
         
         if SENDER_PASSWORD and SENDER_PASSWORD.strip() != "":
             server.starttls()
@@ -255,9 +256,11 @@ def send_smtp_email(ticket, cuid, requester_name, status_label, duration_msg):
         return True
 
     except Exception as e:
-        print(f"SMTP Error: {e}")
+        print(f"!!! SMTP FAILURE DETAILED !!!")
+        print(f"Error Type: {type(e)}")
+        print(f"Error Message: {e}")
+        traceback.print_exc() 
         return False
-
 # ================= ROUTES =================
 # --- NEW ROUTE FOR FAVICON ---
 @app.route('/favicon.ico')
