@@ -8,7 +8,15 @@ pipeline {
         DEPLOY_AUTH_TOKEN Deploy authorization token
         */
 
+        GITHUB_TOKEN_CREDENTIALS = 'GITHUB_APP_CREDENTIALS'
+        GITHUB_SSH_CREDENTIALS = 'SCMAUTO_SSH_DEVOPS_PIPELINE'
         DOCKER_CREDENTIALS = 'nexus-secrets-file'
+        SONARQUBE_CREDENTIALS = 'sonarcicdent'
+        QUALITY_GATE_CREDENTIALS = 'qg-creds'
+        JIRA_CREDENTIALS = 'jira-credentials'
+        SONAR_PROPERTIES_FILE = './cicd/conf/sonarqube/sonar-project.properties'
+        MSTEAMS_CREDENTIALS = 'teams-secret'
+        //AWX_CREDENTIALS = 'awx-cicd-prod'
         AUTHORIZED_USERS = 'authorized_users'
         DEPLOY_AUTH_TOKEN = 'deploy_auth_token'
         BUILD_DOCKER_CREDENTIALS = credentials('nexus-cicd-creds')
@@ -35,7 +43,7 @@ pipeline {
             steps {
                 script {
                     env.DOCKER_REGISTRY = 'nexusprod.corp.intranet:4567'
-                    env.DOCKER_REPO = 'changenotifier/changenotifier'
+                    env.DOCKER_REPO = 'ad30994/changenotifier/changenotifier'
                     env.PROJECT_NAME = 'changenotifier'
                     env.NAMESPACE = 'changenotifier'
                     env.INGRESS_DOMAIN = 'your-rancher-domain.com'
@@ -77,6 +85,12 @@ pipeline {
         }
         
         stage('Deploy to Rancher') {
+            agent {
+                docker {
+                    image 'nexusprod.corp.intranet:4567/jsl-docker-standard-images/helm_agent:latest'
+                    label 'Docker-enabled'
+                }
+            }
             steps {
                 script {
                     echo "Deploying to Rancher using Helm..."
@@ -85,20 +99,33 @@ pipeline {
                     def helmChartPath = "./cicd/helm/changenotifier"
                     def namespace = "${env.NAMESPACE}"
                     
-                    sh """
-                        # Update Helm dependencies if any
-                        helm dependency update ${helmChartPath} || true
+                    withCredentials([
+                        file(credentialsId: "tag.ranch.kubeconfig", variable: 'KUBECONFIG')
+                    ]) {
+                        sh 'mkdir -p ~/.kube && cat $KUBECONFIG > ~/.kube/config'
                         
-                        # Deploy using Helm
-                        helm upgrade --install ${helmReleaseName} ${helmChartPath} \
-                            --namespace ${namespace} \
-                            --create-namespace \
-                            --values ${helmChartPath}/values.yaml \
-                            --set image.version=${env.IMAGE_TAG} \
-                            --set timestamp=\$(date +%s) \
-                            --wait \
-                            --timeout 5m
-                    """
+                        // Proactive pod cleanup (delete previous pods to free quota before Helm creates new ones)
+                        sh """
+                            echo 'Deleting existing pods for previous revision (RBAC-safe best effort)...'
+                            kubectl get pods -n ${namespace} -l app.kubernetes.io/name=changenotifier -o name --context=${namespace} 2>/dev/null | xargs -r kubectl delete -n ${namespace} --context=${namespace} 2>/dev/null || echo 'Pod deletion skipped (RBAC or none found)'
+                        """
+                        
+                        // Update Helm dependencies if any
+                        sh "helm dependency update ${helmChartPath} || true"
+                        
+                        // Deploy using Helm
+                        sh """
+                            helm upgrade --install ${helmReleaseName} ${helmChartPath} \
+                                --kube-context=${namespace} \
+                                --namespace=${namespace} \
+                                --create-namespace \
+                                --values ${helmChartPath}/values.yaml \
+                                --set image.version=${env.IMAGE_TAG} \
+                                --set timestamp=${env.BUILD_TIMESTAMP} \
+                                --wait \
+                                --timeout 5m
+                        """
+                    }
                     
                     echo "Deployment to Rancher completed successfully"
                 }

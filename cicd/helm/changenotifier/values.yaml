@@ -8,8 +8,8 @@ replicaCount: 1
 
 image:
   name: changenotifier
-  repository: nexusprod.corp.intranet:4567/changenotifier/changenotifier
-  version: dev-latest
+  repository: nexusprod.corp.intranet:4567/ad30994/changenotifier/changenotifier
+  version: latest
   pullPolicy: IfNotPresent
 
 imagePullSecrets: nexus-reg-secret
