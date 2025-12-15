@@ -1,80 +1,62 @@
 import os
 import requests
 import smtplib
-import traceback
 import json
+import logging
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 from datetime import datetime
-# Updated import to include send_from_directory
 from flask import Flask, render_template, request, jsonify, send_from_directory
 
 app = Flask(__name__)
 
-# ================= CONFIGURATION =================
+# ================= LOGGING =================
+logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
+logger = logging.getLogger(__name__)
+
+# ================= SHARED CONFIGURATION =================
 SNOW_INSTANCE = os.getenv('SNOW_INSTANCE', 'https://mysupportdesk.service-now.com')
-CONFIG_FILE = 'config.txt'
+CONFIG_FILE = 'config.json'  
 EMAILS_FILE = 'user_emails.json'
 
 # ================= SMTP CONFIGURATION =================
 SMTP_SERVER = os.getenv('SMTP_SERVER', 'mailgate.uswc.uswest.com') 
-SMTP_PORT = int(os.getenv('SMTP_PORT', 25))
+SMTP_PORT = int(os.getenv('SMTP_PORT', 587))  # Port 587 avoids permission errors
 SENDER_EMAIL = os.getenv('SENDER_EMAIL', 'SV-ChangeNotifier@lumen.com')
 SENDER_PASSWORD = os.getenv('SENDER_PASSWORD', '') 
 
-# ================= DEFAULT USERS =================
-DEFAULT_EMAILS = {
+# ================= INCIDENT CONFIG =================
+INCIDENT_GROUP_MAP = {
+    "NA - EFLOW DEV (IBM) - Tier 4": "526567a11bdb67c0e13b7510cd4bcb1c",
+    "NA - OSCARWEB (IBM) - Tier 4": "98d5bd3b1b2e23444dddda83cd4bcb5e",
+    "NA - FTS (IBM) - Tier 4":      "4be64233db70abc4c03cf7951d9619f6",
+    "NA - TAG / TNSVCS (IBM) - Tier 4": "cc847f96db146b0051dcfb731d9619e6"
+}
+DEFAULT_INCIDENT_EMAIL = "THIRUPATHI_ALL@lumen.com"
+
+# ================= CHANGE DEFAULT USERS =================
+DEFAULT_CHANGE_USERS = {
     'AB73969': 'Thirupathiswamy.Vankayalapati@lumen.com',
     'AC92092': 'Amarnath.S@lumen.com',
-    'AB18193': 'Sudhakar.G@lumen.com',
-    'AC80062': 'Arjun.Prajapati@lumen.com',
-    'AD08823': 'Pulgala.SanthoshKumar@lumen.com',
-    'AD41986': 'Alane.Venkatesh@lumen.com',
     'AD30994': 'Sompalli.VivekChowdary@lumen.com'
 }
 
-# Load Emails from JSON or fallback to Default
-if os.path.exists(EMAILS_FILE):
-    with open(EMAILS_FILE, 'r') as f:
-        USER_EMAILS = json.load(f)
-else:
-    USER_EMAILS = DEFAULT_EMAILS.copy()
-    try:
-        with open(EMAILS_FILE, 'w') as f:
-            json.dump(USER_EMAILS, f, indent=4)
-    except: pass 
+if not os.path.exists(EMAILS_FILE):
+    with open(EMAILS_FILE, 'w') as f: json.dump(DEFAULT_CHANGE_USERS, f, indent=4)
 
-TEAM_CUIDS = list(USER_EMAILS.keys())
-
-# ================= HELPERS =================
-def save_emails_to_file():
-    global TEAM_CUIDS
-    try:
-        with open(EMAILS_FILE, 'w') as f:
-            json.dump(USER_EMAILS, f, indent=4)
-        TEAM_CUIDS = list(USER_EMAILS.keys()) 
-        return True
-    except Exception as e:
-        print(f"Error saving emails: {e}")
-        return False
-
+# ================= SHARED HELPERS =================
 def load_secrets():
-    # 1. Try Environment Variables first
-    cookie = os.getenv('SNOW_COOKIE')
-    token = os.getenv('SNOW_TOKEN')
-    if cookie and token:
-        return cookie, token
+    # 1. Environment Variables
+    c = os.getenv('SNOW_COOKIE')
+    t = os.getenv('SNOW_TOKEN')
+    if c and t: return c, t
 
-    # 2. Fallback to config.txt
-    secrets = {}
+    # 2. Config File (Shared)
     try:
         if not os.path.exists(CONFIG_FILE): return None, None
         with open(CONFIG_FILE, 'r') as f:
-            for line in f:
-                if '=' in line:
-                    key, value = line.strip().split('=', 1)
-                    secrets[key] = value.strip()
-        return secrets.get('COOKIE'), secrets.get('TOKEN')
+            data = json.load(f)
+        return data.get('COOKIE'), data.get('TOKEN')
     except: return None, None
 
 def get_headers(cookie, token):
@@ -83,461 +65,264 @@ def get_headers(cookie, token):
         "Content-Type": "application/json", "Accept": "application/json", "User-Agent": "Mozilla/5.0"
     }
 
-def safe_get_value(ticket_data, key):
+def safe_get(data, key, default=''):
     try:
-        if not isinstance(ticket_data, dict): return ''
-        item = ticket_data.get(key)
-        if item is None: return ''
-        if isinstance(item, dict): return item.get('value', '')
-        return str(item)
-    except: return ''
+        if not isinstance(data, dict): return default
+        item = data.get(key)
+        if isinstance(item, dict): return item.get('value', default)
+        return str(item) if item else default
+    except: return default
 
-def get_cuid_from_user_link(user_link, cookie, token):
-    if not user_link: return None
+def send_smtp_email(to_email, subject, html_body, cc_list=None):
     try:
-        response = requests.get(user_link, headers=get_headers(cookie, token))
-        if response.status_code == 200:
-            return response.json().get('result', {}).get('u_cuid')
-    except: pass
-    return None
-
-import os
-import requests
-import smtplib
-import traceback
-import json
-from email.mime.text import MIMEText
-from email.mime.multipart import MIMEMultipart
-from datetime import datetime
-# Updated import to include send_from_directory
-from flask import Flask, render_template, request, jsonify, send_from_directory
-
-app = Flask(__name__)
-
-# ================= CONFIGURATION =================
-SNOW_INSTANCE = os.getenv('SNOW_INSTANCE', 'https://mysupportdesk.service-now.com')
-CONFIG_FILE = 'config.txt'
-EMAILS_FILE = 'user_emails.json'
-
-# ================= SMTP CONFIGURATION =================
-SMTP_SERVER = os.getenv('SMTP_SERVER', 'mailgate.uswc.uswest.com') 
-SMTP_PORT = int(os.getenv('SMTP_PORT', 25))
-SENDER_EMAIL = os.getenv('SENDER_EMAIL', 'SV-ChangeNotifier@lumen.com')
-SENDER_PASSWORD = os.getenv('SENDER_PASSWORD', '') 
-
-# ================= DEFAULT USERS =================
-DEFAULT_EMAILS = {
-    'AB73969': 'Thirupathiswamy.Vankayalapati@lumen.com',
-    'AC92092': 'Amarnath.S@lumen.com',
-    'AB18193': 'Sudhakar.G@lumen.com',
-    'AC80062': 'Arjun.Prajapati@lumen.com',
-    'AD08823': 'Pulgala.SanthoshKumar@lumen.com',
-    'AD41986': 'Alane.Venkatesh@lumen.com',
-    'AD30994': 'Sompalli.VivekChowdary@lumen.com'
-}
-
-# Load Emails from JSON or fallback to Default
-if os.path.exists(EMAILS_FILE):
-    with open(EMAILS_FILE, 'r') as f:
-        USER_EMAILS = json.load(f)
-else:
-    USER_EMAILS = DEFAULT_EMAILS.copy()
-    try:
-        with open(EMAILS_FILE, 'w') as f:
-            json.dump(USER_EMAILS, f, indent=4)
-    except: pass 
-
-TEAM_CUIDS = list(USER_EMAILS.keys())
-
-# ================= HELPERS =================
-def save_emails_to_file():
-    global TEAM_CUIDS
-    try:
-        with open(EMAILS_FILE, 'w') as f:
-            json.dump(USER_EMAILS, f, indent=4)
-        TEAM_CUIDS = list(USER_EMAILS.keys()) 
-        return True
-    except Exception as e:
-        print(f"Error saving emails: {e}")
-        return False
-
-def load_secrets():
-    # 1. Try Environment Variables first
-    cookie = os.getenv('SNOW_COOKIE')
-    token = os.getenv('SNOW_TOKEN')
-    if cookie and token:
-        return cookie, token
-
-    # 2. Fallback to config.txt
-    secrets = {}
-    try:
-        if not os.path.exists(CONFIG_FILE): return None, None
-        with open(CONFIG_FILE, 'r') as f:
-            for line in f:
-                if '=' in line:
-                    key, value = line.strip().split('=', 1)
-                    secrets[key] = value.strip()
-        return secrets.get('COOKIE'), secrets.get('TOKEN')
-    except: return None, None
-
-def get_headers(cookie, token):
-    return {
-        "Cookie": cookie, "X-UserToken": token,
-        "Content-Type": "application/json", "Accept": "application/json", "User-Agent": "Mozilla/5.0"
-    }
-
-def safe_get_value(ticket_data, key):
-    try:
-        if not isinstance(ticket_data, dict): return ''
-        item = ticket_data.get(key)
-        if item is None: return ''
-        if isinstance(item, dict): return item.get('value', '')
-        return str(item)
-    except: return ''
-
-def get_cuid_from_user_link(user_link, cookie, token):
-    if not user_link: return None
-    try:
-        response = requests.get(user_link, headers=get_headers(cookie, token))
-        if response.status_code == 200:
-            return response.json().get('result', {}).get('u_cuid')
-    except: pass
-    return None
-
-# ================= SMTP EMAIL FUNCTION (Testing Mode) =================
-def send_smtp_email(ticket, cuid, requester_name, status_label, duration_msg):
-    try:
-        # --- HARDCODED FOR TESTING ---
-        recipient_email = "Sompalli.VivekChowdary@lumen.com"
-        cc_list = ["Sompalli.VivekChowdary@lumen.com"]
-        
-        ticket_num = safe_get_value(ticket, 'number')
-        sys_id = safe_get_value(ticket, 'sys_id')
-        short_desc = ticket.get('short_description', {}).get('display_value', 'No Desc')
-        end_date = ticket.get('end_date', {}).get('display_value', 'Unknown')
-        ticket_url = f"{SNOW_INSTANCE}/nav_to.do?uri=change_request.do?sys_id={sys_id}"
-
         msg = MIMEMultipart('alternative')
-        msg['Subject'] = f"TEST: {status_label} Change Request {ticket_num}"
+        msg['Subject'] = subject
         msg['From'] = SENDER_EMAIL
-        msg['To'] = recipient_email
-        msg['Cc'] = ", ".join(cc_list)
-        msg['X-Priority'] = '1' 
-
-        html_body = f"""
-        <html><body>
-        <h3 style="color:red;">TESTING MODE: {status_label} Change Request</h3>
-        <p><b>Hello {requester_name},</b></p>
-        <p>This is a test email sent to {recipient_email}.</p>
-        <table border="1" cellpadding="5" style="border-collapse:collapse; font-family:Arial;">
-            <tr><td><b>Ticket:</b></td><td><a href="{ticket_url}">{ticket_num}</a></td></tr>
-            <tr><td><b>Requester:</b></td><td>{requester_name} (CUID: {cuid})</td></tr>
-            <tr><td><b>Planned End:</b></td><td>{end_date}</td></tr>
-            <tr><td><b>Summary:</b></td><td>{short_desc}</td></tr>
-        </table>
-        </body></html>
-        """
+        msg['To'] = to_email
+        if cc_list: msg['Cc'] = ", ".join(cc_list)
+        msg['X-Priority'] = '1'
         msg.attach(MIMEText(html_body, 'html'))
 
-        all_recipients = [recipient_email] + cc_list
+        all_recipients = [to_email] + (cc_list if cc_list else [])
 
-        print(f"DEBUG: Connecting to {SMTP_SERVER}:{SMTP_PORT}...")
-        
-        # --- DEBUG MODE ACTIVE ---
         server = smtplib.SMTP(SMTP_SERVER, SMTP_PORT)
-        server.set_debuglevel(1) # This prints the server conversation to your terminal
-        
-        if SENDER_PASSWORD and SENDER_PASSWORD.strip() != "":
+        if SENDER_PASSWORD:
             server.starttls()
             server.login(SENDER_EMAIL, SENDER_PASSWORD)
-        
         server.send_message(msg, to_addrs=all_recipients)
         server.quit()
         return True
-
     except Exception as e:
-        print(f"!!! SMTP FAILURE DETAILED !!!")
-        print(f"Error Type: {type(e)}")
-        print(f"Error Message: {e}")
-        traceback.print_exc() 
+        logger.error(f"SMTP Error: {e}")
         return False
+
+# ================= SPECIFIC LOGIC =================
+def get_incident_recipient(group_name):
+    g = str(group_name).upper().strip()
+    if "FTS" in g: return "ftsdev@lumen.com"
+    elif "TAG" in g or "OSCARWEB" in g: return "TAG_LUMEN_DEV@lumen.com"
+    elif "EFLOW" in g: return "EFLOW_LUMEN_DEV@lumen.com"
+    return DEFAULT_INCIDENT_EMAIL
+
+def fetch_user_hierarchy(cuid, cookie, token):
+    TARGET_EMAIL = "Sunitharani.R.Sriramulu@lumen.com"
+    hierarchy_logs, cc_list, user_email = [], [], None
+    
+    try:
+        url = f"{SNOW_INSTANCE}/api/now/table/sys_user"
+        res = requests.get(url, headers=get_headers(cookie, token), 
+                           params={'sysparm_query': f"user_name={cuid}", 'sysparm_fields': "email,manager,name,sys_id", 'sysparm_limit': 1})
+        
+        if res.status_code == 200 and res.json().get('result'):
+            data = res.json()['result'][0]
+            user_email = data.get('email')
+            hierarchy_logs.append(f"✅ Level 1: {data.get('name')} ({user_email})")
+            
+            mgr_link = data.get('manager', {}).get('link')
+            level = 2
+            while mgr_link and level <= 10:
+                m_res = requests.get(mgr_link, headers=get_headers(cookie, token))
+                if m_res.status_code != 200: break
+                m_data = m_res.json().get('result', {})
+                m_email = m_data.get('email')
+                
+                if m_email:
+                    cc_list.append(m_email)
+                    hierarchy_logs.append(f"   ↳ Level {level}: {m_data.get('name')} ({m_email}) - Added to CC")
+                    if m_email == TARGET_EMAIL: break
+                
+                mgr_link = m_data.get('manager', {}).get('link')
+                level += 1
+        else:
+            hierarchy_logs.append(f"❌ User {cuid} not found.")
+            
+    except Exception as e: hierarchy_logs.append(f"❌ Hierarchy Error: {e}")
+    return user_email, cc_list, hierarchy_logs
+
+def get_cuid_from_link(link, cookie, token):
+    try:
+        r = requests.get(link, headers=get_headers(cookie, token))
+        return r.json().get('result', {}).get('u_cuid') if r.status_code == 200 else None
+    except: return None
+
 # ================= ROUTES =================
-# --- NEW ROUTE FOR FAVICON ---
-@app.route('/favicon.ico')
-def favicon():
-    return send_from_directory(os.path.join(app.root_path, 'static'),
-                               'favicon.ico', mimetype='image/vnd.microsoft.icon')
 
+# --- PAGE ROUTING ---
 @app.route('/')
-def index():
-    return render_template('index.html')
+def landing_page(): return render_template('index.html')
 
-@app.route('/get_emails', methods=['GET'])
-def get_emails():
-    return jsonify(USER_EMAILS)
+@app.route('/change_notifier')
+def change_notifier(): return render_template('change_notifier.html')
 
-@app.route('/add_email', methods=['POST'])
-def add_email():
+@app.route('/incident_notifier')
+def incident_notifier(): return render_template('incident_notifier.html')
+
+@app.route('/favicon.ico')
+def favicon(): return send_from_directory(os.path.join(app.root_path, 'static'), 'favicon.ico')
+
+# --- SHARED CONFIG API (COOKIE/TOKEN) ---
+@app.route('/verify_login', methods=['POST'])
+def verify_login():
+    try:
+        cookie, token = load_secrets()
+        if not cookie: return jsonify({'status': 'error', 'message': 'No config found.'})
+        # Test connection by fetching 1 user
+        res = requests.get(f"{SNOW_INSTANCE}/api/now/table/sys_user?sysparm_limit=1", headers=get_headers(cookie, token))
+        if res.status_code == 200: return jsonify({'status': 'success', 'message': '✅ Connection Successful!'})
+        return jsonify({'status': 'error', 'message': f'❌ Failed: {res.status_code} (Check Token)'})
+    except Exception as e: return jsonify({'status': 'error', 'message': str(e)})
+
+@app.route('/save_manual_config', methods=['POST'])
+def save_config():
+    """Saves COOKIE and TOKEN to config.json"""
     data = request.json
-    cuid = data.get('cuid', '').strip().upper()
-    email = data.get('email', '').strip()
-    if not cuid or not email:
-        return jsonify({'status': 'error', 'message': 'CUID and Email are required.'})
-    USER_EMAILS[cuid] = email
-    if save_emails_to_file():
-        return jsonify({'status': 'success', 'message': f'Added {cuid}.'})
-    return jsonify({'status': 'error', 'message': 'Failed to save to file.'})
-
-@app.route('/delete_email', methods=['POST'])
-def delete_email():
-    data = request.json
-    cuid = data.get('cuid', '').strip().upper()
-    if cuid in USER_EMAILS:
-        del USER_EMAILS[cuid]
-        if save_emails_to_file():
-            return jsonify({'status': 'success', 'message': f'Deleted {cuid}.'})
-    return jsonify({'status': 'error', 'message': 'CUID not found or save failed.'})
+    try:
+        with open(CONFIG_FILE, 'w') as f: 
+            json.dump({"COOKIE": data['cookie'], "TOKEN": data['token']}, f)
+        return jsonify({'status': 'success'})
+    except Exception as e: return jsonify({'status': 'error', 'message': str(e)})
 
 @app.route('/upload_config', methods=['POST'])
 def upload_config():
-    if 'file' not in request.files: return jsonify({'status': 'error', 'message': 'No file'})
-    file = request.files['file']
-    file.save(CONFIG_FILE)
-    return jsonify({'status': 'success', 'message': 'Config file uploaded successfully.'})
-
-@app.route('/save_manual_config', methods=['POST'])
-def save_manual_config():
-    data = request.json
-    token = data.get('token')
-    cookie = data.get('cookie')
-    if not token or not cookie: return jsonify({'status': 'error', 'message': 'Both fields required.'})
-    try:
-        with open(CONFIG_FILE, 'w') as f:
-            f.write(f"COOKIE={cookie}\nTOKEN={token}\n")
-        return jsonify({'status': 'success', 'message': 'Saved.'})
-    except Exception as e: return jsonify({'status': 'error', 'message': str(e)})
+    if 'file' not in request.files: return jsonify({'status': 'error'})
+    request.files['file'].save(CONFIG_FILE)
+    return jsonify({'status': 'success'})
 
 @app.route('/reset_config', methods=['POST'])
 def reset_config():
-    try:
-        if os.path.exists(CONFIG_FILE):
-            os.remove(CONFIG_FILE)
-        return jsonify({'status': 'success', 'message': 'Config deleted. Reset complete.'})
-    except Exception as e:
-        return jsonify({'status': 'error', 'message': str(e)})
+    if os.path.exists(CONFIG_FILE): os.remove(CONFIG_FILE)
+    return jsonify({'status': 'success'})
 
-@app.route('/run_check', methods=['POST'])
-def run_check():
-    logs = []
-    generated_emails = []
-    print("--- STARTING CHECK ---")
-    
-    try:
-        cookie, token = load_secrets()
-        if not cookie or not token: return jsonify({'status': 'missing_config', 'message': 'Config missing.'})
+# --- CHANGE NOTIFIER API ---
+@app.route('/get_emails', methods=['GET'])
+def get_emails():
+    with open(EMAILS_FILE, 'r') as f: return jsonify(json.load(f))
 
-        cuid_list = ','.join(TEAM_CUIDS)
+@app.route('/add_email', methods=['POST'])
+def add_email():
+    d = request.json
+    with open(EMAILS_FILE, 'r+') as f:
+        data = json.load(f)
+        data[d['cuid'].upper()] = d['email']
+        f.seek(0); json.dump(data, f, indent=4); f.truncate()
+    return jsonify({'status': 'success'})
+
+@app.route('/delete_email', methods=['POST'])
+def delete_email():
+    d = request.json
+    with open(EMAILS_FILE, 'r+') as f:
+        data = json.load(f)
+        if d['cuid'] in data: del data[d['cuid']]
+        f.seek(0); json.dump(data, f, indent=4); f.truncate()
+    return jsonify({'status': 'success'})
+
+@app.route('/run_change_check', methods=['POST'])
+def run_change_check():
+    logs, results = [], []
+    cookie, token = load_secrets()
+    if not cookie: return jsonify({'status': 'missing_config', 'message': 'Config missing.'})
+
+    try:
+        with open(EMAILS_FILE, 'r') as f: local_emails = json.load(f)
+        cuid_list = ','.join(local_emails.keys())
         query = f"active=false^u_requester.u_cuidIN{cuid_list}^state=11"
-        fields = "number,short_description,end_date,sys_id,state,u_requester,u_requester.u_cuid,u_requester.link"
-        url = f"{SNOW_INSTANCE}/api/now/table/change_request"
-        params = {'sysparm_query': query, 'sysparm_display_value': 'all', 'sysparm_limit': '2', 'sysparm_fields': fields}
-
-        response = requests.get(url, headers=get_headers(cookie, token), params=params)
+        res = requests.get(f"{SNOW_INSTANCE}/api/now/table/change_request", 
+                           headers=get_headers(cookie, token), 
+                           params={'sysparm_query': query, 'sysparm_limit': '2', 'sysparm_fields': 'number,short_description,end_date,sys_id,state,u_requester,u_requester.link,u_requester.u_cuid'})
         
-        if response.status_code == 401: return jsonify({'status': 'expired', 'message': 'Token Expired.'})
-        if response.status_code != 200: return jsonify({'status': 'error', 'message': f"API Error {response.status_code}"})
-
-        tickets = response.json().get('result', [])
+        tickets = res.json().get('result', [])
         logs.append(f"Found {len(tickets)} active tickets.")
-        current_time_utc = datetime.utcnow()
-
-        for ticket in tickets:
-            try:
-                ticket_num = safe_get_value(ticket, 'number')
-                req_name = ticket.get('u_requester', {}).get('display_value', 'Unknown')
-                req_link = ticket.get('u_requester', {}).get('link', '')
-                cuid = safe_get_value(ticket, 'u_requester.u_cuid')
-                end_date_str = safe_get_value(ticket, 'end_date')
-                ticket_status = ticket.get('state', {}).get('display_value', 'Unknown')
+        
+        for t in tickets:
+            num = t.get('number')
+            end_str = t.get('end_date')
+            if not end_str: continue
+            
+            diff = (datetime.utcnow() - datetime.strptime(end_str, '%Y-%m-%d %H:%M:%S')).total_seconds() / 3600.0
+            if diff > 1:
+                duration = f"{diff:.1f} Hours" if diff < 24 else f"{diff/24:.1f} Days"
+                cuid = t.get('u_requester.u_cuid') or get_cuid_from_link(t.get('u_requester', {}).get('link'), cookie, token)
                 
-                if not end_date_str: continue
-                end_date = datetime.strptime(end_date_str, '%Y-%m-%d %H:%M:%S')
-                time_diff = current_time_utc - end_date
-                total_seconds = time_diff.total_seconds()
-                
-                if total_seconds > 3600: # Overdue > 1 hr
-                    hours_abs = abs(total_seconds) / 3600.0
-                    status_label = "Overdue by"
-                    days = hours_abs / 24.0
-                    if hours_abs < 24: duration_msg = f"{hours_abs:.1f} Hours"
-                    elif days < 30: duration_msg = f"{days:.1f} Days"
-                    else: duration_msg = f"{days/30.0:.1f} Months"
-
-                    if not cuid: cuid = get_cuid_from_user_link(req_link, cookie, token)
-
-                    if cuid:
-                        success = send_smtp_email(ticket, cuid, req_name, status_label, duration_msg)
-                        
-                        if success:
-                            generated_emails.append({
-                                'ticket': ticket_num, 
-                                'status': ticket_status,
-                                'requester': req_name, 
-                                'due_date': end_date_str, 
-                                'duration': duration_msg
-                            })
-                            logs.append(f"{ticket_num}: Email sent to {cuid}.")
+                status = "❌ Not Sent"
+                if cuid:
+                    logs.append(f"🔍 Hierarchy for {cuid}...")
+                    u_email, cc, h_logs = fetch_user_hierarchy(cuid, cookie, token)
+                    logs.extend(h_logs)
+                    
+                    if not u_email: u_email = local_emails.get(cuid)
+                    
+                    if u_email:
+                        body = f"<h3>Overdue by {duration}</h3>Ticket: {num}<br>Summary: {t.get('short_description')}"
+                        if send_smtp_email(u_email, f"ACTION REQUIRED: {num}", body, cc):
+                            status = "✅ Sent"
+                            logs.append(f"✅ {num}: Sent to {u_email}")
                         else:
-                            logs.append(f"{ticket_num}: Email FAILED (Check SMTP Logs).")
-                    else: logs.append(f"{ticket_num}: Overdue but CUID missing.")
-                else: logs.append(f"{ticket_num}: Not overdue.")
-            except: traceback.print_exc()
-
-        return jsonify({'status': 'success', 'message': 'Done.', 'logs': logs, 'generated_emails': generated_emails})
-
-    except Exception as e:
-        return jsonify({'status': 'error', 'message': f"FATAL: {traceback.format_exc()}"})
-
-if __name__ == '__main__':
-    # 6. Bind to 0.0.0.0 for Rancher
-    app.run(host='0.0.0.0', debug=False, port=5000)
-# ================= ROUTES =================
-# --- NEW ROUTE FOR FAVICON ---
-@app.route('/favicon.ico')
-def favicon():
-    return send_from_directory(os.path.join(app.root_path, 'static'),
-                               'favicon.ico', mimetype='image/vnd.microsoft.icon')
-
-@app.route('/')
-def index():
-    return render_template('index.html')
-
-@app.route('/get_emails', methods=['GET'])
-def get_emails():
-    return jsonify(USER_EMAILS)
-
-@app.route('/add_email', methods=['POST'])
-def add_email():
-    data = request.json
-    cuid = data.get('cuid', '').strip().upper()
-    email = data.get('email', '').strip()
-    if not cuid or not email:
-        return jsonify({'status': 'error', 'message': 'CUID and Email are required.'})
-    USER_EMAILS[cuid] = email
-    if save_emails_to_file():
-        return jsonify({'status': 'success', 'message': f'Added {cuid}.'})
-    return jsonify({'status': 'error', 'message': 'Failed to save to file.'})
-
-@app.route('/delete_email', methods=['POST'])
-def delete_email():
-    data = request.json
-    cuid = data.get('cuid', '').strip().upper()
-    if cuid in USER_EMAILS:
-        del USER_EMAILS[cuid]
-        if save_emails_to_file():
-            return jsonify({'status': 'success', 'message': f'Deleted {cuid}.'})
-    return jsonify({'status': 'error', 'message': 'CUID not found or save failed.'})
-
-@app.route('/upload_config', methods=['POST'])
-def upload_config():
-    if 'file' not in request.files: return jsonify({'status': 'error', 'message': 'No file'})
-    file = request.files['file']
-    file.save(CONFIG_FILE)
-    return jsonify({'status': 'success', 'message': 'Config file uploaded successfully.'})
-
-@app.route('/save_manual_config', methods=['POST'])
-def save_manual_config():
-    data = request.json
-    token = data.get('token')
-    cookie = data.get('cookie')
-    if not token or not cookie: return jsonify({'status': 'error', 'message': 'Both fields required.'})
-    try:
-        with open(CONFIG_FILE, 'w') as f:
-            f.write(f"COOKIE={cookie}\nTOKEN={token}\n")
-        return jsonify({'status': 'success', 'message': 'Saved.'})
+                            status = "❌ Failed"
+                            logs.append(f"❌ {num}: SMTP Failed")
+                    else:
+                        logs.append(f"❌ {num}: No email found for CUID")
+                else:
+                    logs.append(f"❌ {num}: CUID missing")
+                
+                # Add to results regardless of status
+                results.append({
+                    'ticket': num, 'status': safe_get(t, 'state'), 
+                    'requester': safe_get(t, 'u_requester'), 'duration': duration, 'email_result': status
+                })
     except Exception as e: return jsonify({'status': 'error', 'message': str(e)})
+    return jsonify({'status': 'success', 'message': 'Check Complete', 'logs': logs, 'generated_emails': results})
 
-@app.route('/reset_config', methods=['POST'])
-def reset_config():
+# --- INCIDENT NOTIFIER API ---
+@app.route('/run_incident_check', methods=['POST'])
+def run_incident_check():
+    logs, results = [], []
+    cookie, token = load_secrets()
+    if not cookie: return jsonify({'status': 'missing_config', 'message': 'Config missing.'})
+
     try:
-        if os.path.exists(CONFIG_FILE):
-            os.remove(CONFIG_FILE)
-        return jsonify({'status': 'success', 'message': 'Config deleted. Reset complete.'})
-    except Exception as e:
-        return jsonify({'status': 'error', 'message': str(e)})
-
-@app.route('/run_check', methods=['POST'])
-def run_check():
-    logs = []
-    generated_emails = []
-    print("--- STARTING CHECK ---")
-    
-    try:
-        cookie, token = load_secrets()
-        if not cookie or not token: return jsonify({'status': 'missing_config', 'message': 'Config missing.'})
-
-        cuid_list = ','.join(TEAM_CUIDS)
-        query = f"active=true^u_requester.u_cuidIN{cuid_list}^state=2"
-        fields = "number,short_description,end_date,sys_id,state,u_requester,u_requester.u_cuid,u_requester.link"
-        url = f"{SNOW_INSTANCE}/api/now/table/change_request"
-        params = {'sysparm_query': query, 'sysparm_display_value': 'all', 'sysparm_limit': '50', 'sysparm_fields': fields}
-
-        response = requests.get(url, headers=get_headers(cookie, token), params=params)
+        group_query = '^OR'.join([f"assignment_group={gid}" for gid in INCIDENT_GROUP_MAP.values()])
+        full_query = f"{group_query}^active=true^stateNOT IN6,7"
         
-        if response.status_code == 401: return jsonify({'status': 'expired', 'message': 'Token Expired.'})
-        if response.status_code != 200: return jsonify({'status': 'error', 'message': f"API Error {response.status_code}"})
-
-        tickets = response.json().get('result', [])
-        logs.append(f"Found {len(tickets)} active tickets.")
-        current_time_utc = datetime.utcnow()
-
-        for ticket in tickets:
-            try:
-                ticket_num = safe_get_value(ticket, 'number')
-                req_name = ticket.get('u_requester', {}).get('display_value', 'Unknown')
-                req_link = ticket.get('u_requester', {}).get('link', '')
-                cuid = safe_get_value(ticket, 'u_requester.u_cuid')
-                end_date_str = safe_get_value(ticket, 'end_date')
-                ticket_status = ticket.get('state', {}).get('display_value', 'Unknown')
+        res = requests.get(f"{SNOW_INSTANCE}/api/now/table/incident", 
+                           headers=get_headers(cookie, token), 
+                           params={'sysparm_query': full_query, 'sysparm_fields': 'number,short_description,opened_at,assignment_group,sys_id', 'sysparm_display_value': 'true'})
+        
+        tickets = res.json().get('result', [])
+        logs.append(f"Found {len(tickets)} active incidents.")
+        
+        for t in tickets:
+            num = t.get('number')
+            opened_str = t.get('opened_at')
+            if not opened_str: continue
+            
+            diff = (datetime.utcnow() - datetime.strptime(opened_str, '%Y-%m-%d %H:%M:%S')).total_seconds() / 3600.0
+            
+            if diff > 4.0: # 4 Hour Threshold
+                grp_name = t.get('assignment_group', {}).get('display_value', 'Unknown')
+                recipient = get_incident_recipient(grp_name)
                 
-                if not end_date_str: continue
-                end_date = datetime.strptime(end_date_str, '%Y-%m-%d %H:%M:%S')
-                time_diff = current_time_utc - end_date
-                total_seconds = time_diff.total_seconds()
+                body = f"""
+                <h3 style="color:red;">Stale Incident Alert (> {int(diff)} Hours)</h3>
+                <p><b>Incident:</b> {num}<br><b>Group:</b> {grp_name}<br><b>Summary:</b> {t.get('short_description')}</p>
+                <p><a href="{SNOW_INSTANCE}/nav_to.do?uri=incident.do?sys_id={t.get('sys_id')}">Open Ticket</a></p>
+                """
                 
-                if total_seconds > 3600: # Overdue > 1 hr
-                    hours_abs = abs(total_seconds) / 3600.0
-                    status_label = "Overdue by"
-                    days = hours_abs / 24.0
-                    if hours_abs < 24: duration_msg = f"{hours_abs:.1f} Hours"
-                    elif days < 30: duration_msg = f"{days:.1f} Days"
-                    else: duration_msg = f"{days/30.0:.1f} Months"
+                status = "❌ Failed"
+                if send_smtp_email(recipient, f"URGENT: Stale Incident {num}", body):
+                    status = "✅ Sent"
+                    logs.append(f"✅ {num}: Alert sent to {recipient}")
+                else:
+                    logs.append(f"❌ {num}: SMTP Failed")
 
-                    if not cuid: cuid = get_cuid_from_user_link(req_link, cookie, token)
-
-                    if cuid:
-                        success = send_smtp_email(ticket, cuid, req_name, status_label, duration_msg)
-                        
-                        if success:
-                            generated_emails.append({
-                                'ticket': ticket_num, 
-                                'status': ticket_status,
-                                'requester': req_name, 
-                                'due_date': end_date_str, 
-                                'duration': duration_msg
-                            })
-                            logs.append(f"{ticket_num}: Email sent to {cuid}.")
-                        else:
-                            logs.append(f"{ticket_num}: Email FAILED (Check SMTP Logs).")
-                    else: logs.append(f"{ticket_num}: Overdue but CUID missing.")
-                else: logs.append(f"{ticket_num}: Not overdue.")
-            except: traceback.print_exc()
-
-        return jsonify({'status': 'success', 'message': 'Done.', 'logs': logs, 'generated_emails': generated_emails})
-
-    except Exception as e:
-        return jsonify({'status': 'error', 'message': f"FATAL: {traceback.format_exc()}"})
+                results.append({
+                    'ticket': num, 
+                    'group': grp_name,
+                    'age': f"{diff:.1f} Hrs", 
+                    'email_result': status
+                })
+    
+    except Exception as e: return jsonify({'status': 'error', 'message': str(e)})
+    return jsonify({'status': 'success', 'message': 'Check Complete', 'logs': logs, 'generated_emails': results})
 
 if __name__ == '__main__':
-    # 6. Bind to 0.0.0.0 for Rancher
     app.run(host='0.0.0.0', debug=False, port=5000)
