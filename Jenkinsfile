@@ -90,6 +90,7 @@ pipeline {
                 docker {
                     image 'nexusprod.corp.intranet:4567/jsl-docker-standard-images/helm_agent:latest'
                     label 'Docker-enabled'
+                    reuseNode true
                 }
             }
             steps {
