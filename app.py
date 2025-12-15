@@ -272,6 +272,8 @@ def run_check():
 
 if __name__ == '__main__':
     import webbrowser
-    if not os.environ.get("WERKZEUG_RUN_MAIN"):
+    # Only open browser if running locally (not in container)
+    if not os.environ.get("WERKZEUG_RUN_MAIN") and not os.environ.get("FLASK_ENV"):
         webbrowser.open("http://127.0.0.1:5000")
-    app.run(debug=True, port=5000)
+    # Bind to 0.0.0.0 for container compatibility
+    app.run(host='0.0.0.0', debug=False, port=5000)
