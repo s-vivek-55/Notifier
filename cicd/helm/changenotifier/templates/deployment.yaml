@@ -1,0 +1,117 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "changenotifier.fullname" . }}
+  labels:
+    {{- include "changenotifier.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "changenotifier.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        timestamp: "{{ .Values.timestamp }}"
+      labels:
+        {{- include "changenotifier.selectorLabels" . | nindent 8 }}
+    spec:
+      imagePullSecrets:
+        - name: "{{ .Values.imagePullSecrets }}"
+      serviceAccountName: {{ include "changenotifier.serviceAccountName" . }}
+      {{- if .Values.appdynamics.enabled }}
+      # AppDynamics Init Container (optional)
+      initContainers:
+      - name: appd-agent-attach
+        image: {{ .Values.appdynamics.initContainer.image }}
+        imagePullPolicy: {{ .Values.appdynamics.initContainer.pullPolicy }}      
+        command:
+          - cp
+          - '-r'
+          - /opt/appdynamics/.
+          - /opt/temp
+        resources:
+          limits:
+            memory: 256Mi
+            cpu: 200m
+          requests:
+            memory: 128Mi
+            cpu: 100m
+        volumeMounts:
+        - name: appd-agent-repo
+          mountPath: /opt/temp
+      {{- end }}
+      containers:
+      - name: changenotifier
+        image: "{{ .Values.image.repository }}:{{ .Values.image.version }}"
+        imagePullPolicy: {{ .Values.image.pullPolicy }}
+        env:
+        {{- range .Values.env }}
+        - name: {{ .name }}
+          value: {{ .value | quote }}
+        {{- end }}
+        {{- if .Values.appdynamics.enabled }}
+        # AppDynamics Environment Variables
+        - name: APPDYNAMICS_AGENT_APPLICATION_NAME
+          value: {{ .Values.appdynamics.appName | quote }}
+        - name: APPDYNAMICS_AGENT_TIER_NAME
+          value: {{ .Values.appdynamics.tierName }}
+        - name: APPDYNAMICS_AGENT_NODE_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+        - name: APPDYNAMICS_CONTROLLER_HOST_NAME
+          value: {{ .Values.appdynamics.controllerHost }}
+        - name: APPDYNAMICS_CONTROLLER_PORT
+          value: {{ .Values.appdynamics.controllerPort | quote }}
+        - name: APPDYNAMICS_CONTROLLER_SSL_ENABLED
+          value: {{ .Values.appdynamics.controllerSslEnabled | quote }}
+        - name: APPDYNAMICS_AGENT_ACCOUNT_NAME
+          value: {{ .Values.appdynamics.accountName }}
+        - name: APPDYNAMICS_AGENT_ACCOUNT_ACCESS_KEY
+          value: {{ .Values.appdynamics.accessKey | quote }}
+        {{- end }}
+        ports:
+        - name: http
+          containerPort: 5000
+          protocol: TCP
+        livenessProbe:
+          httpGet:
+            path: /
+            port: http
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+        readinessProbe:
+          httpGet:
+            path: /
+            port: http
+          initialDelaySeconds: 10
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 3
+        resources:
+          {{- toYaml .Values.resources | nindent 12 }}
+        {{- if .Values.appdynamics.enabled }}
+        volumeMounts:
+        - name: appd-agent-repo
+          mountPath: /opt/appdynamics
+        {{- end }}
+      {{- if .Values.appdynamics.enabled }}
+      volumes:
+      - name: appd-agent-repo
+        emptyDir: {}
+      {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

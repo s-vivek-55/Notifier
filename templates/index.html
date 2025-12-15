@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ServiceNow Email Automation</title>
+  <style>
+    body {
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      background-color: #e0ac4e;
+      margin: 0;
+      padding: 0;
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+    }
+
+    .container {
+      width: 90%;
+      max-width: 800px;
+      background: white;
+      padding: 40px;
+      border-radius: 12px;
+      box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
+      position: relative;
+      height: auto;
+      min-height: 200px;
+    }
+
+    h2,
+    h3 {
+      color: #333;
+      text-align: center;
+      margin-bottom: 20px;
+    }
+
+    .btn {
+      display: block;
+      width: 100%;
+      padding: 12px;
+      margin: 10px 0;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 16px;
+      font-weight: 600;
+      transition: 0.2s;
+    }
+
+    .btn-primary {
+      background-color: #007bff;
+      color: white;
+    }
+
+    .btn-success {
+      background-color: #28a745;
+      color: white;
+    }
+
+    .btn-warning {
+      background-color: #ffc107;
+      color: black;
+    }
+
+    .btn-danger {
+      background-color: #dc3545;
+      color: white;
+      width: auto;
+      padding: 5px 10px;
+      font-size: 12px;
+    }
+
+    .btn:hover {
+      opacity: 0.9;
+      transform: scale(1.01);
+    }
+
+    .btn-reset {
+      position: absolute;
+      top: 15px;
+      right: 15px;
+      background: #dc3545;
+      color: white;
+      font-size: 12px;
+      padding: 6px 12px;
+      width: auto;
+      border-radius: 4px;
+      border: none;
+      cursor: pointer;
+    }
+
+    input[type="text"] {
+      width: 95%;
+      padding: 10px;
+      margin: 5px 0;
+      border: 1px solid #ccc;
+      border-radius: 4px;
+    }
+
+    /* Sections */
+    #config-section {
+      display: none;
+      margin-bottom: 20px;
+      padding: 15px;
+      background: #fff3cd;
+      border: 1px solid #ffeeba;
+      border-radius: 8px;
+    }
+
+    #results-container {
+      display: none;
+      margin-top: 25px;
+      border-top: 1px solid #eee;
+      padding-top: 20px;
+    }
+
+    /* Management Section */
+    #manage-section {
+      margin-top: 30px;
+      border-top: 2px solid #eee;
+      padding-top: 20px;
+    }
+
+    .add-row {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+
+    .add-row input {
+      flex: 1;
+    }
+
+    /* Tables */
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 10px;
+      font-size: 14px;
+    }
+
+    th,
+    td {
+      border: 1px solid #ddd;
+      padding: 8px;
+      text-align: left;
+    }
+
+    th {
+      background-color: #007bff;
+      color: white;
+    }
+
+    tr:nth-child(even) {
+      background-color: #f8f9fa;
+    }
+
+    /* Logs */
+    #statusMessage {
+      font-weight: bold;
+      margin-top: 20px;
+      text-align: center;
+      color: #555;
+    }
+
+    #log-container {
+      display: none;
+      margin-top: 15px;
+    }
+
+    .log-toggle {
+      color: #007bff;
+      cursor: pointer;
+      text-decoration: underline;
+      font-size: 13px;
+      display: block;
+      text-align: center;
+      margin-top: 10px;
+    }
+
+    pre {
+      background: #333;
+      color: #0f0;
+      padding: 15px;
+      border-radius: 5px;
+      height: 150px;
+      overflow-y: scroll;
+      border: 1px solid #555;
+      font-size: 12px;
+      text-align: left;
+    }
+  </style>
+</head>
+
+<body onload="loadEmails()">
+
+  <div class="container">
+    <button class="btn btn-reset" onclick="resetApp()">Reset App</button>
+    <h2>ServiceNow Outlook Automation</h2>
+
+    <div id="config-section">
+      <h4 style="color:#856404; margin-top:0;">⚠️ Authentication Required</h4>
+      <p>Your session has expired. Please update details:</p>
+      <label><b>Cookie:</b></label><input type="text" id="manualCookie">
+      <label><b>X-UserToken:</b></label><input type="text" id="manualToken">
+      <button class="btn btn-warning" onclick="saveManualConfig()">Save Credentials & Run</button>
+      <hr>
+      <p style="font-size:14px; margin-bottom:5px;"><b>Or upload config.txt:</b></p>
+      <input type="file" id="configFile">
+      <button class="btn btn-primary" style="width:auto; display:inline-block; padding: 8px 15px;"
+        onclick="uploadConfig()">Upload File</button>
+    </div>
+
+    <div style="padding: 20px; background: #e9ecef; border-radius: 8px;">
+      <button class="btn btn-success" onclick="runCheck()">Check Tickets & Generate Emails</button>
+    </div>
+
+    <div id="results-container">
+      <h3 style="color: #28a745;">Generated Emails</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>Ticket</th>
+            <th>Requester</th>
+            <th>Due Date (UTC)</th>
+            <th>Overdue By</th>
+          </tr>
+        </thead>
+        <tbody id="emailTableBody"></tbody>
+      </table>
+    </div>
+
+    <div id="manage-section">
+      <h3>Manage Team Emails</h3>
+      <div class="add-row">
+        <input type="text" id="newCuid" placeholder="CUID (e.g. AD30994)">
+        <input type="text" id="newEmail" placeholder="Email Address">
+        <button class="btn btn-primary" style="width: auto;" onclick="addEmail()">Add User</button>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>CUID</th>
+            <th>Email</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody id="manageTableBody"></tbody>
+      </table>
+    </div>
+
+    <div id="statusMessage">Ready to start.</div>
+    <span class="log-toggle" onclick="toggleLogs()">Show System Logs</span>
+    <div id="log-container">
+      <pre id="logOutput">Logs...</pre>
+    </div>
+  </div>
+
+  <script>
+    // --- EMAIL MANAGEMENT FUNCTIONS ---
+    async function loadEmails() {
+      const res = await fetch('/get_emails');
+      const emails = await res.json();
+      const tbody = document.getElementById('manageTableBody');
+      tbody.innerHTML = '';
+
+      for (const [cuid, email] of Object.entries(emails)) {
+        const row = `<tr>
+                <td><b>${cuid}</b></td>
+                <td>${email}</td>
+                <td style="text-align:center;">
+                    <button class="btn btn-danger" onclick="deleteEmail('${cuid}')">Delete</button>
+                </td>
+            </tr>`;
+        tbody.innerHTML += row;
+      }
+    }
+
+    async function addEmail() {
+      const cuid = document.getElementById('newCuid').value;
+      const email = document.getElementById('newEmail').value;
+      if (!cuid || !email) { alert("Enter both CUID and Email"); return; }
+
+      await fetch('/add_email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cuid, email })
+      });
+      document.getElementById('newCuid').value = '';
+      document.getElementById('newEmail').value = '';
+      loadEmails(); // Refresh table
+    }
+
+    async function deleteEmail(cuid) {
+      if (!confirm(`Remove ${cuid}?`)) return;
+      await fetch('/delete_email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cuid })
+      });
+      loadEmails(); // Refresh table
+    }
+
+    // --- EXISTING FUNCTIONS ---
+    function toggleLogs() {
+      const c = document.getElementById('log-container');
+      c.style.display = c.style.display === 'block' ? 'none' : 'block';
+    }
+
+    async function resetApp() {
+      if (!confirm("Reset configuration?")) return;
+      await fetch('/reset_config', { method: 'POST' });
+      location.reload();
+    }
+
+    async function uploadConfig() {
+      const fileInput = document.getElementById('configFile');
+      if (fileInput.files.length === 0) { alert("Select a file first!"); return; }
+      const formData = new FormData();
+      formData.append('file', fileInput.files[0]);
+      const res = await fetch('/upload_config', { method: 'POST', body: formData });
+      const data = await res.json();
+      if (data.status === 'success') {
+        document.getElementById('config-section').style.display = 'none';
+        runCheck();
+      } else alert(data.message);
+    }
+
+    async function saveManualConfig() {
+      const token = document.getElementById('manualToken').value;
+      const cookie = document.getElementById('manualCookie').value;
+      if (!token || !cookie) { alert("Please enter both."); return; }
+      const res = await fetch('/save_manual_config', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token, cookie })
+      });
+      const data = await res.json();
+      if (data.status === 'success') {
+        document.getElementById('config-section').style.display = 'none';
+        runCheck();
+      } else alert(data.message);
+    }
+
+    async function runCheck() {
+      const statusBox = document.getElementById('statusMessage');
+      const logBox = document.getElementById('logOutput');
+      const resultsDiv = document.getElementById('results-container');
+      const tableBody = document.getElementById('emailTableBody');
+      const configSection = document.getElementById('config-section');
+
+      statusBox.innerText = "Connecting to ServiceNow...";
+      resultsDiv.style.display = 'none'; tableBody.innerHTML = '';
+
+      try {
+        const res = await fetch('/run_check', { method: 'POST' });
+        const data = await res.json();
+
+        if (data.status === 'missing_config' || data.status === 'expired') {
+          statusBox.innerText = "Error: " + data.message;
+          configSection.style.display = 'block'; return;
+        }
+
+        configSection.style.display = 'none';
+        statusBox.innerText = data.message;
+        if (data.logs) logBox.innerText = data.logs.join('\n');
+
+        if (data.generated_emails && data.generated_emails.length > 0) {
+          data.generated_emails.forEach(email => {
+            const row = `<tr><td><b>${email.ticket}</b></td><td>${email.requester}</td><td>${email.due_date}</td><td style="color:red; font-weight:bold;">${email.duration}</td></tr>`;
+            tableBody.innerHTML += row;
+          });
+          resultsDiv.style.display = 'block';
+        }
+      } catch (err) {
+        statusBox.innerText = "Critical Error (Check Logs)";
+        logBox.innerText = "Critical Error: " + err;
+      }
+    }
+  </script>
+</body>
+
+</html>
