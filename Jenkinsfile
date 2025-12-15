@@ -45,8 +45,9 @@ pipeline {
                     env.DOCKER_REGISTRY = 'nexusprod.corp.intranet:4567'
                     env.DOCKER_REPO = 'ad30994/changenotifier/changenotifier'
                     env.PROJECT_NAME = 'changenotifier'
-                    env.NAMESPACE = 'changenotifier'
-                    env.INGRESS_DOMAIN = 'your-rancher-domain.com'
+                    env.NAMESPACE = 'tag-dev'
+                    env.K8S_CONTEXT = 'tag-dev'
+                    env.INGRESS_DOMAIN = 'rke-odc-test.corp.intranet'
                     
                     env.IMAGE_TAG = "latest-${env.BUILD_TIMESTAMP}"
                     
@@ -107,7 +108,7 @@ pipeline {
                         // Proactive pod cleanup (delete previous pods to free quota before Helm creates new ones)
                         sh """
                             echo 'Deleting existing pods for previous revision (RBAC-safe best effort)...'
-                            kubectl get pods -n ${namespace} -l app.kubernetes.io/name=changenotifier -o name --context=${namespace} 2>/dev/null | xargs -r kubectl delete -n ${namespace} --context=${namespace} 2>/dev/null || echo 'Pod deletion skipped (RBAC or none found)'
+                            kubectl get pods -n ${namespace} -l app.kubernetes.io/name=changenotifier -o name --context=${env.K8S_CONTEXT} 2>/dev/null | xargs -r kubectl delete -n ${namespace} --context=${env.K8S_CONTEXT} 2>/dev/null || echo 'Pod deletion skipped (RBAC or none found)'
                         """
                         
                         // Update Helm dependencies if any
@@ -116,12 +117,13 @@ pipeline {
                         // Deploy using Helm
                         sh """
                             helm upgrade --install ${helmReleaseName} ${helmChartPath} \
-                                --kube-context=${namespace} \
+                                --kube-context=${env.K8S_CONTEXT} \
                                 --namespace=${namespace} \
                                 --create-namespace \
                                 --values ${helmChartPath}/values.yaml \
                                 --set image.version=${env.IMAGE_TAG} \
                                 --set timestamp=${env.BUILD_TIMESTAMP} \
+                                --set domain=${env.INGRESS_DOMAIN} \
                                 --wait \
                                 --timeout 5m
                         """
