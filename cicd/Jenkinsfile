@@ -86,6 +86,9 @@ pipeline {
         SN_CLIENT_ID_CREDENTIAL = 'sn-notifier-client-id'
         SN_CLIENT_SECRET_CREDENTIAL = 'sn-notifier-client-secret'
         
+        // SMTP Configuration (from Jenkins secrets)
+        SMTP_SERVER_CREDENTIAL = 'sn-notifier-smtp-server'
+        
         // Application Configuration
         APP_NAME = 'sn-notifier'
         DOCKER_IMAGE_NAME = "${DOCKER_IMAGE_PATH}"  // Full path: ad30994/sn-notifier
@@ -108,17 +111,11 @@ pipeline {
         disableConcurrentBuilds()
     }
 
-    triggers {
-        // Poll SCM every 5 minutes for changes
-        pollSCM('H/5 * * * *')
-        // Or use GitHub webhook for instant triggers (preferred)
-        // Configure webhook in GitHub: https://github.com/CenturyLink/SN-Notifier/settings/hooks
-    }
-
     parameters {
         string(
             name: 'DEFAULT_CUID',
-            defaultValue: 'SRSRIRA',
+            // defaultValue: 'SRSRIRA',
+            defaultValue:'ab73969',
             description: 'Default CUID for ServiceNow queries'
         )
         choice(
@@ -195,7 +192,10 @@ pipeline {
                     echo "  EMAIL_METHOD: ${params.EMAIL_METHOD}"
                     echo "  DEBUG_MODE: ${params.DEBUG_MODE}"
                     
-                    withCredentials([file(credentialsId: env.KUBECONFIG_CREDENTIAL_ID, variable: 'KUBECONFIG')]) {
+                    withCredentials([
+                        file(credentialsId: env.KUBECONFIG_CREDENTIAL_ID, variable: 'KUBECONFIG'),
+                        string(credentialsId: env.SMTP_SERVER_CREDENTIAL, variable: 'SMTP_SERVER')
+                    ]) {
                         sh 'mkdir -p ~/.kube && cat $KUBECONFIG > ~/.kube/config'
                         
                         // Use the correct context from kubeconfig
@@ -209,7 +209,7 @@ pipeline {
                                 --from-literal=DEBUG_MODE='${params.DEBUG_MODE}' \\
                                 --from-literal=SN_BASE_URL='https://mysupportdesk.service-now.com' \\
                                 --from-literal=EMAIL_FROM='SN-Notifier@Lumen.com' \\
-                                --from-literal=SMTP_SERVER='smtp.lumen.com' \\
+                                --from-literal=SMTP_SERVER=\$SMTP_SERVER \\
                                 --from-literal=SMTP_PORT='587' \\
                                 --from-literal=CACHE_TTL='14400' \\
                                 -n ${env.K8S_NAMESPACE} \\
@@ -342,33 +342,6 @@ pipeline {
             }
         }
 
-        stage('Trigger Manual Run') {
-            steps {
-                script {
-                    echo "Triggering manual job execution to verify deployment..."
-                    
-                    withCredentials([file(credentialsId: env.KUBECONFIG_CREDENTIAL_ID, variable: 'KUBECONFIG')]) {
-                        sh 'mkdir -p ~/.kube && cat $KUBECONFIG > ~/.kube/config'
-                        
-                        // Use the correct context from kubeconfig
-                        sh "kubectl config use-context ${env.K8S_CONTEXT}"
-                        
-                        sh """
-                            kubectl create job --from=cronjob/sn-notifier manual-run-${BUILD_NUMBER} -n ${env.K8S_NAMESPACE}
-                            
-                            sleep 5
-                            
-                            # Wait for job to complete (timeout 5 minutes)
-                            kubectl wait --for=condition=complete --timeout=300s job/manual-run-${BUILD_NUMBER} -n ${env.K8S_NAMESPACE} || true
-                            
-                            # Show logs
-                            echo "Job logs:"
-                            kubectl logs job/manual-run-${BUILD_NUMBER} -n ${env.K8S_NAMESPACE} --tail=100 || echo "Job still running or failed"
-                        """
-                    }
-                }
-            }
-        }
     }
 
     post {

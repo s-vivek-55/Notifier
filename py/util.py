@@ -384,7 +384,7 @@ def fetch_all_reportees(client: getSnAccess.ServiceNowClient,
 def email_cc_list(client: getSnAccess.ServiceNowClient, 
                   user: Dict, 
                   email_list: Dict[str, str]) -> None:
-    """Traverse up the management chain and add all managers to email_list until reaching a DIRECTOR"""
+    """Traverse up the management chain and add all managers to email_list until reaching DIRECTOR with CUID SRSRIRA"""
     current_user = user
     
     while current_user.get('manager'):
@@ -394,12 +394,17 @@ def email_cc_list(client: getSnAccess.ServiceNowClient,
         if not manager:
             break
         
-        # Check if manager title equals 'DIRECTOR-INDIA' or email is Sunitharani - if so, stop without adding
-        if manager.get('title', '').upper() == 'DIRECTOR-INDIA' or manager.get('email', '').lower() == 'sunitharani.r.sriramulu@lumen.com':
-            logger.debug(f"Reached DIRECTOR level: {manager.get('name')} - stopping CC chain")
+        # Add the manager to the list
+        add_to_email_list(email_list, manager, "Added Manager")
+        
+        # Check if manager has title 'DIRECTOR' and CUID is 'SRSRIRA' - if so, stop after adding
+        manager_title = manager.get('title', '').upper()
+        manager_cuid = manager.get('u_cuid', '').upper()
+        
+        if 'DIRECTOR' in manager_title and manager_cuid == 'SRSRIRA':
+            logger.debug(f"Reached DIRECTOR SRSRIRA: {manager.get('name')} - stopping CC chain")
             break
         
-        add_to_email_list(email_list, manager, "Added Manager")
         current_user = manager
 
 # ======================== EMAIL FUNCTIONS ========================
@@ -426,14 +431,12 @@ def create_html_table_email(title: str,
         a:hover {{ text-decoration: underline; }}
         h2 {{ color: #d9534f; }}
         .warning {{ color: #d9534f; font-weight: bold; }}
-        .footer {{ margin-top: 30px; padding-top: 20px; border-top: 1px solid #ddd; font-size: 11px; color: #666; }}
-        .footer-table {{ width: 100%; border: none; }}
-        .footer-table td {{ border: none; vertical-align: middle; padding: 5px; }}
-        .footer-logo {{ width: 120px; }}
-        .footer-text {{ text-align: left; }}
-        .footer-text .developer {{ font-style: italic; }}
-        .footer-text .copyright {{ }}
-        .footer-text .confidential {{ font-size: 10px; color: #888; }}
+        .footer {{ margin-top: 30px; padding-top: 20px; border-top: 2px solid #00A3E0; font-family: Arial, sans-serif; }}
+        .footer-regards {{ font-size: 14px; color: #333; margin: 0 0 2px 0; }}
+        .footer-table {{ width: 100%; border: none; border-collapse: collapse; }}
+        .footer-table td {{ border: none; padding: 0; }}
+        .footer-app {{ font-size: 16px; font-weight: bold; color: #00A3E0; }}
+        .footer-credit {{ font-size: 10px; color: #999; font-style: italic; text-align: right; }}
     </style>
 </head>
 <body>
@@ -448,16 +451,11 @@ def create_html_table_email(title: str,
     <p><a href="{action_link}" target="_blank">Click here to open the item</a></p>
     
     <div class="footer">
+        <p class="footer-regards">Regards,</p>
         <table class="footer-table">
             <tr>
-                <td class="footer-logo">
-                    <img src="cid:lumen_logo" alt="Lumen" width="100" />
-                </td>
-                <td class="footer-text">
-                    <span class="developer">Developed by S Vivek</span> | 
-                    <span class="copyright">©2026 Lumen Technologies. All rights reserved.</span><br>
-                    <span class="confidential">The information in this communication is confidential and may not be disclosed to third parties or shared further without the express permission of Lumen.</span>
-                </td>
+                <td class="footer-app">SN-Notifier</td>
+                <td class="footer-credit">Created by <span style="font-style: italic;color: #00A3E0;">S Vivek</span></td>
             </tr>
         </table>
     </div>
@@ -761,18 +759,66 @@ def getEmaillist(target_cuid: str) -> Dict[str, str]:
     logger.info(f"Total emails fetched: {len(email_list)}")
     return email_list
 
+def send_no_change_requests_notification() -> None:
+    """Send notification email when no overdue change requests are found"""
+    logger.info("Sending notification for no overdue change requests")
+    
+    subject = "SN-Notifier: No Overdue Change Requests"
+    body = """<html>
+<head>
+    <style>
+        body { font-family: Arial, sans-serif; }
+        .header { color: #00A3E0; font-size: 18px; font-weight: bold; margin-bottom: 10px; }
+        .message { font-size: 14px; color: #333; margin-bottom: 20px; }
+        .footer { margin-top: 30px; padding-top: 20px; border-top: 2px solid #00A3E0; font-family: Arial, sans-serif; }
+        .footer-regards { font-size: 14px; color: #333; margin: 0 0 2px 0; }
+        .footer-table { width: 100%; border: none; border-collapse: collapse; }
+        .footer-table td { border: none; padding: 0; }
+        .footer-app { font-size: 16px; font-weight: bold; color: #00A3E0; }
+        .footer-credit { font-size: 10px; color: #999; font-style: italic; text-align: right; }
+    </style>
+</head>
+<body>
+    <div class="header">✅ SN-Notifier Status Update</div>
+    <div class="message">
+        <p>No emails were triggered for GCRs (Global Change Requests) during this run.</p>
+        <p>All change requests are either up to date or not overdue by more than 1 hour.</p>
+    </div>
+    <div class="footer">
+        <p class="footer-regards">Regards,</p>
+        <table class="footer-table">
+            <tr>
+                <td class="footer-app">SN-Notifier</td>
+                <td class="footer-credit">Created by S Vivek</td>
+            </tr>
+        </table>
+    </div>
+</body>
+</html>"""
+    
+    try:
+        send_email(
+            to_emails='Sompalli.VivekChowdary@lumen.com',
+            subject=subject,
+            body=body
+        )
+        logger.info("No-overdue-requests notification sent successfully")
+    except Exception as e:
+        logger.error(f"Failed to send no-overdue-requests notification: {e}")
+
 def getChangeRequests(cuids: str, query_params: Optional[Dict] = None) -> Dict:
     """Fetch and process overdue change requests for the given CUIDs"""
     logger.info(f"Fetching change requests for CUIDs: {cuids}")
     
     endpoint = "api/now/table/change_request"
     query = f"active=true^state=2^u_requester.u_cuidIN{cuids}^approvalINrequested,approved"
+    # query = f"active=false^state=11^u_requester.u_cuidIN{cuids}^approvalINrequested,approved"
     
     if query_params is None:
         query_params = {}
     
     query_params.update({
-        'sysparm_limit': '50',
+        'sysparm_limit': '100',
         'sysparm_query': query,
         'sysparm_display_value': 'true',
         'sysparm_fields': 'number,short_description,state,u_requester,u_requester.u_cuid,sys_id,end_date'
@@ -787,6 +833,7 @@ def getChangeRequests(cuids: str, query_params: Optional[Dict] = None) -> Dict:
     
     if not change_requests:
         logger.info(f"No change requests found for CUIDs: {cuids}")
+        send_no_change_requests_notification()
         return []
     
     logger.info(f"Found {len(change_requests)} change requests and the details are numbered below:")
@@ -804,6 +851,11 @@ def getChangeRequests(cuids: str, query_params: Optional[Dict] = None) -> Dict:
         else:
             logger.info(f"Change Request {cr_data['number']} is not overdue")
             not_overdue_requests.append(cr_data)
+    
+    # Send notification if no overdue requests found
+    if not overdue_requests:
+        logger.info("No overdue change requests found")
+        send_no_change_requests_notification()
     
     # Send emails for overdue requests
     if overdue_requests:

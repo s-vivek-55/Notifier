@@ -4,7 +4,7 @@ from dotenv import load_dotenv
 # Load variables from .env file (if it exists)
 load_dotenv()
 #Default cuid
-DEFAULT_CUID = os.getenv('DEFAULT_CUID', 'SRSRIRA').upper()
+DEFAULT_CUID = os.getenv('DEFAULT_CUID', 'ab73969').upper()
 
 # Access variables
 TENANT_ID = os.getenv('SN_TENANT_ID')
@@ -15,7 +15,7 @@ BASE_URL = os.getenv('SN_BASE_URL')
 # Email configuration
 EMAIL_FROM = os.getenv('EMAIL_FROM', 'SN-Notifier@Lumen.com')
 EMAIL_METHOD = os.getenv('EMAIL_METHOD', 'smtp')  # Options: 'smtp' or 'outlook'
-SMTP_SERVER = os.getenv('SMTP_SERVER', 'mailgate.uswc.uswest.com')
+SMTP_SERVER = os.getenv('SMTP_SERVER', '')
 SMTP_PORT = int(os.getenv('SMTP_PORT', '587'))
 SMTP_USER = os.getenv('SMTP_USER', '')
 SMTP_PASSWORD = os.getenv('SMTP_PASSWORD', '')
