@@ -74,7 +74,7 @@ pipeline {
         DOCKER_REGISTRY = 'nexusprod.corp.intranet:4567'  // Nexus Docker registry
         
         // Docker Image Path in Nexus
-        DOCKER_IMAGE_PATH = 'ctldocker/ad30994/sn-notifier'  // Nexus repository path
+        DOCKER_IMAGE_PATH = 'ad30994/sn-notifier'  // Nexus repository path
         
         // Kubernetes Credentials (Rancher)
         KUBECONFIG_CREDENTIAL_ID = 'sn-notifier.ranch.kubeconfig'  
@@ -88,7 +88,7 @@ pipeline {
         
         // Application Configuration
         APP_NAME = 'sn-notifier'
-        DOCKER_IMAGE_NAME = "${DOCKER_IMAGE_PATH}"  // Full path: CTLDocker/ad30994/sn-notifier
+        DOCKER_IMAGE_NAME = "${DOCKER_IMAGE_PATH}"  // Full path: ad30994/sn-notifier
         
         // Build Variables
         BRANCH_NAME = GIT_BRANCH.split('/')[-1].trim().toLowerCase().replaceAll('_','-')
