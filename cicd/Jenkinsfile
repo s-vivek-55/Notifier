@@ -327,6 +327,13 @@ pipeline {
                             echo "Applying Kubernetes manifests..."
                             kubectl apply -f pvc.yaml
                             kubectl apply -f configmap.yaml
+                            
+                            # Delete old CronJob to ensure fresh deployment
+                            echo "Deleting old CronJob if it exists..."
+                            kubectl delete cronjob sn-notifier -n ${env.K8S_NAMESPACE} --ignore-not-found=true
+                            
+                            # Create new CronJob with updated image
+                            echo "Creating new CronJob..."
                             kubectl apply -f cronjob.yaml
                             
                             echo "Deployment completed successfully"
