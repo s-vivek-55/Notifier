@@ -16,8 +16,8 @@ This application monitors ServiceNow for overdue change requests, incidents, and
 ### 1. Build and Push Docker Image
 
 ```bash
-# Navigate to the py directory
-cd c:\Project\UseCase\Notifier\py
+# Navigate to the cicd directory
+cd c:\Project\UseCase\SN-Notifier\cicd
 
 # Build the Docker image
 docker build -t your-registry/sn-notifier:latest .
@@ -30,7 +30,7 @@ docker push your-registry/sn-notifier:latest
 
 #### Update Secret with Credentials
 
-Edit `k8s/secret.yaml` and replace the placeholder values:
+Edit `cicd/k8s/secret.yaml` and replace the placeholder values:
 
 ```yaml
 stringData:
@@ -41,7 +41,7 @@ stringData:
 
 #### Update CronJob with Image
 
-Edit `k8s/cronjob.yaml` and update the image reference:
+Edit `cicd/k8s/cronjob.yaml` and update the image reference:
 
 ```yaml
 image: your-registry/sn-notifier:latest # Replace with your actual registry
@@ -57,10 +57,10 @@ export KUBECONFIG=c:\Project\UseCase\Notifier\tag.ranch.kubeconfig
 kubectl config use-context tag-dev
 
 # Apply the manifests in order
-kubectl apply -f k8s/pvc.yaml
-kubectl apply -f k8s/configmap.yaml
-kubectl apply -f k8s/secret.yaml
-kubectl apply -f k8s/cronjob.yaml
+kubectl apply -f cicd/k8s/pvc.yaml
+kubectl apply -f cicd/k8s/configmap.yaml
+kubectl apply -f cicd/k8s/secret.yaml
+kubectl apply -f cicd/k8s/cronjob.yaml
 ```
 
 ### 4. Verify Deployment
@@ -92,7 +92,7 @@ kubectl edit configmap sn-notifier-config -n tag-dev
 Or apply an updated configmap.yaml:
 
 ```bash
-kubectl apply -f k8s/configmap.yaml
+kubectl apply -f cicd/k8s/configmap.yaml
 ```
 
 **Available Configuration Options:**
@@ -117,7 +117,7 @@ kubectl edit secret sn-notifier-secret -n tag-dev
 Or apply an updated secret.yaml:
 
 ```bash
-kubectl apply -f k8s/secret.yaml
+kubectl apply -f cicd/k8s/secret.yaml
 ```
 
 ## Cache Management
@@ -161,8 +161,8 @@ kubectl delete cronjob sn-notifier -n tag-dev
 kubectl delete pvc sn-notifier-cache-pvc -n tag-dev
 
 # Recreate PVC and CronJob
-kubectl apply -f k8s/pvc.yaml
-kubectl apply -f k8s/cronjob.yaml
+kubectl apply -f cicd/k8s/pvc.yaml
+kubectl apply -f cicd/k8s/cronjob.yaml
 ```
 
 ## Manual Execution

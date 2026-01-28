@@ -4,6 +4,10 @@ __pycache__/
 *$py.class
 *.so
 
+# Environment files (sensitive - not for containers)
+.env
+.env.*
+
 # Logs
 logs/
 *.log

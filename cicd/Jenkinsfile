@@ -1,0 +1,381 @@
+/*
+ SN-Notifier Jenkins Pipeline
+ 
+ This is a STANDALONE Jenkins pipeline for the SN-Notifier application.
+ - Deploys to Rancher namespace: tag-dev
+ - Runs on a SEPARATE Jenkins instance from TAG pipeline
+ - Does NOT use TAG shared libraries
+ - Uses its own credentials and configuration
+ 
+ Repository: https://github.com/CenturyLink/SN-Notifier.git
+ Target: Rancher Kubernetes (tag-dev namespace)
+ 
+ Before using this pipeline, configure the following in YOUR Jenkins:
+ 1. Docker registry credentials
+ 2. Rancher kubeconfig file for tag-dev access
+ 3. ServiceNow credentials (Tenant ID, Client ID, Client Secret)
+*/
+/*
+ Library declaration.
+  Notes:
+  identifier includes the version of the library (git tag / branch)
+  remote includes the repository git url
+  credentialsId needs to be of the type SSH key in Jenkins
+  _ at the end of the declaration loads the whole library
+  This section always runs in the master jenkins.
+*/
+
+try {
+    library(
+        identifier: 'jsl-jenkins-shared-library-local@stable',
+        retriever: modernSCM(
+            [
+                $class: 'GitSCMSource',
+                remote: "/app/jenkins/git/jsl-jenkins-shared-library.git",
+                extensions: [[$class: 'WipeWorkspace']]
+            ]
+        )
+    ) _
+} catch (Exception Ex) {
+    library(
+        identifier: 'jsl-jenkins-shared-library@stable',
+        retriever: modernSCM(
+            [
+                $class: 'GitSCMSource',
+                remote: "https://github.com/CenturyLink/jsl-jenkins-shared-library.git",
+                credentialsId: 'GITHUB_APP_CREDENTIALS',
+                extensions: [[$class: 'WipeWorkspace']]
+            ]
+        )
+    ) _
+}
+pipeline {
+
+    environment {
+        /*
+        SN-Notifier Specific Credentials Configuration
+        Update these credential IDs to match your Jenkins setup
+        */
+        
+        GITHUB_TOKEN_CREDENTIALS = 'GITHUB_APP_CREDENTIALS'
+        GITHUB_SSH_CREDENTIALS = 'SCMAUTO_SSH_DEVOPS_PIPELINE'
+        DOCKER_CREDENTIALS = 'nexus-secrets-file'
+        SONARQUBE_CREDENTIALS = 'sonarcicdent'
+        QUALITY_GATE_CREDENTIALS = 'qg-creds'
+        JIRA_CREDENTIALS = 'jira-credentials'
+        SONAR_PROPERTIES_FILE = './cicd/conf/sonarqube/sonar-project.properties'
+        MSTEAMS_CREDENTIALS = 'teams-secret'
+        //AWX_CREDENTIALS = 'awx-cicd-prod'
+        AUTHORIZED_USERS = 'authorized_users'
+        DEPLOY_AUTH_TOKEN = 'deploy_auth_token'
+        BUILD_DOCKER_CREDENTIALS = credentials('nexus-cicd-creds')
+
+        // Docker Registry Credentials
+        DOCKER_REGISTRY = 'nexusprod.corp.intranet:4567'  // Nexus Docker registry
+        
+        // Docker Image Path in Nexus
+        DOCKER_IMAGE_PATH = 'ctldocker/ad30994/sn-notifier'  // Nexus repository path
+        
+        // Kubernetes Credentials (Rancher)
+        KUBECONFIG_CREDENTIAL_ID = 'tag.gkeranch.kubeconfig'  
+        K8S_NAMESPACE = 'tag-dev'  // Rancher namespace
+        K8S_CONTEXT = 'tag-dev'  // Context name from kubeconfig
+        
+        // ServiceNow Credentials (from Jenkins secrets)
+        SN_TENANT_ID_CREDENTIAL = 'sn-notifier-tenant-id'
+        SN_CLIENT_ID_CREDENTIAL = 'sn-notifier-client-id'
+        SN_CLIENT_SECRET_CREDENTIAL = 'sn-notifier-client-secret'
+        
+        // Application Configuration
+        APP_NAME = 'sn-notifier'
+        DOCKER_IMAGE_NAME = "${DOCKER_IMAGE_PATH}"  // Full path: CTLDocker/ad30994/sn-notifier
+        
+        // Build Variables
+        BRANCH_NAME = GIT_BRANCH.split('/')[-1].trim().toLowerCase().replaceAll('_','-')
+        COMMIT_ID = GIT_COMMIT.substring(0,7).trim().toLowerCase()
+        BUILD_TIMESTAMP = new Date().format("yyMMddHHmmss", TimeZone.getTimeZone('UTC'))
+        IMAGE_TAG = "${BUILD_TIMESTAMP}-${COMMIT_ID}"
+    }
+
+    agent {
+        label 'docker'  // UPDATE: Your Jenkins agent label that has Docker installed
+    }
+
+    options {
+        timestamps()
+        timeout(time: 1, unit: 'HOURS')
+        buildDiscarder(logRotator(numToKeepStr:'10', daysToKeepStr: '30'))
+        disableConcurrentBuilds()
+    }
+
+    parameters {
+        string(
+            name: 'DEFAULT_CUID',
+            defaultValue: 'SRSRIRA',
+            description: 'Default CUID for ServiceNow queries'
+        )
+        choice(
+            name: 'EMAIL_METHOD',
+            choices: ['smtp'],
+            description: 'Email delivery method'
+        )
+        booleanParam(
+            name: 'DEBUG_MODE',
+            defaultValue: false,
+            description: 'Enable debug logging'
+        )
+    }
+
+    stages {
+
+        stage('Checkout') {
+            steps {
+                script {
+                    echo "Checking out code from branch: ${env.BRANCH_NAME}"
+                    echo "Commit: ${env.COMMIT_ID}"
+                    checkout scm
+                }
+            }
+        }
+
+        stage('Build Docker Image') {
+            steps {
+                script {
+                    echo "Building Docker image for SN-Notifier"
+                    echo "Image: ${env.DOCKER_REGISTRY}/${env.DOCKER_IMAGE_NAME}:${env.IMAGE_TAG}"
+                    echo "Nexus Path: CTLDocker/ad30994/sn-notifier"
+                    
+                    sh """
+                        docker build -f cicd/Dockerfile -t ${env.DOCKER_REGISTRY}/${env.DOCKER_IMAGE_NAME}:${env.IMAGE_TAG} .
+                        docker tag ${env.DOCKER_REGISTRY}/${env.DOCKER_IMAGE_NAME}:${env.IMAGE_TAG} ${env.DOCKER_REGISTRY}/${env.DOCKER_IMAGE_NAME}:latest
+                    """
+                }
+            }
+        }
+
+        stage('Push Docker Image') {
+            steps {
+                script {
+                    echo "Pushing Docker image to Nexus registry"
+                    echo "Registry: ${env.DOCKER_REGISTRY}"
+                    echo "Path: ${env.DOCKER_IMAGE_PATH}"
+                    
+                    sh """
+                        echo "${BUILD_DOCKER_CREDENTIALS_PSW}" | docker login ${env.DOCKER_REGISTRY} -u "${BUILD_DOCKER_CREDENTIALS_USR}" --password-stdin
+                        docker push ${env.DOCKER_REGISTRY}/${env.DOCKER_IMAGE_NAME}:${env.IMAGE_TAG}
+                        docker push ${env.DOCKER_REGISTRY}/${env.DOCKER_IMAGE_NAME}:latest
+                        docker logout ${env.DOCKER_REGISTRY}
+                    """
+                }
+            }
+        }
+
+        stage('Update ConfigMap') {
+            steps {
+                script {
+                    echo "Updating ConfigMap with build parameters..."
+                    echo "  DEFAULT_CUID: ${params.DEFAULT_CUID}"
+                    echo "  EMAIL_METHOD: ${params.EMAIL_METHOD}"
+                    echo "  DEBUG_MODE: ${params.DEBUG_MODE}"
+                    
+                    withCredentials([file(credentialsId: env.KUBECONFIG_CREDENTIAL_ID, variable: 'KUBECONFIG')]) {
+                        sh 'mkdir -p ~/.kube && cat $KUBECONFIG > ~/.kube/config'
+                        
+                        // Use the correct context from kubeconfig
+                        sh "kubectl config use-context ${env.K8S_CONTEXT}"
+                        
+                        sh """
+                            # Update ConfigMap with user-provided parameters
+                            kubectl create configmap sn-notifier-config \\
+                                --from-literal=DEFAULT_CUID='${params.DEFAULT_CUID}' \\
+                                --from-literal=EMAIL_METHOD='${params.EMAIL_METHOD}' \\
+                                --from-literal=DEBUG_MODE='${params.DEBUG_MODE}' \\
+                                --from-literal=SN_BASE_URL='https://mysupportdesk.service-now.com' \\
+                                --from-literal=EMAIL_FROM='SN-Notifier@Lumen.com' \\
+                                --from-literal=SMTP_SERVER='smtp.lumen.com' \\
+                                --from-literal=SMTP_PORT='587' \\
+                                --from-literal=CACHE_TTL='14400' \\
+                                -n ${env.K8S_NAMESPACE} \\
+                                --dry-run=client -o yaml | kubectl apply -f -
+                            
+                            echo "ConfigMap updated successfully"
+                            kubectl get configmap sn-notifier-config -n ${env.K8S_NAMESPACE} -o yaml
+                        """
+                    }
+                }
+            }
+        }
+
+        stage('Create ServiceNow Credentials Secret') {
+            steps {
+                script {
+                    echo "Creating ServiceNow credentials secret from Jenkins credentials..."
+                    echo "Namespace: ${env.K8S_NAMESPACE}"
+                    
+                    withCredentials([file(credentialsId: env.KUBECONFIG_CREDENTIAL_ID, variable: 'KUBECONFIG')]) {
+                        sh 'mkdir -p ~/.kube && cat $KUBECONFIG > ~/.kube/config'
+                        
+                        // Use the correct context from kubeconfig
+                        sh "kubectl config use-context ${env.K8S_CONTEXT}"
+                        
+                        // Fetch ServiceNow credentials from Jenkins and create/update K8s secret
+                        withCredentials([
+                            string(credentialsId: env.SN_TENANT_ID_CREDENTIAL, variable: 'SN_TENANT_ID'),
+                            string(credentialsId: env.SN_CLIENT_ID_CREDENTIAL, variable: 'SN_CLIENT_ID'),
+                            string(credentialsId: env.SN_CLIENT_SECRET_CREDENTIAL, variable: 'SN_CLIENT_SECRET')
+                        ]) {
+                            sh """
+                                echo "Creating/updating ServiceNow credentials secret from Jenkins credentials..."
+                                kubectl delete secret sn-notifier-secret -n ${env.K8S_NAMESPACE} --ignore-not-found=true
+                                
+                                kubectl create secret generic sn-notifier-secret \\
+                                    --from-literal=SN_TENANT_ID=\$SN_TENANT_ID \\
+                                    --from-literal=SN_CLIENT_ID=\$SN_CLIENT_ID \\
+                                    --from-literal=SN_CLIENT_SECRET=\$SN_CLIENT_SECRET \\
+                                    -n ${env.K8S_NAMESPACE}
+                                
+                                echo "ServiceNow credentials secret created successfully"
+                                kubectl get secret sn-notifier-secret -n ${env.K8S_NAMESPACE}
+                            """
+                        }
+                    }
+                }
+            }
+        }
+
+        stage('Create Docker Registry Secret') {
+            steps {
+                script {
+                    echo "Creating Docker registry secret in namespace: ${env.K8S_NAMESPACE}"
+                    
+                    withCredentials([file(credentialsId: env.KUBECONFIG_CREDENTIAL_ID, variable: 'KUBECONFIG')]) {
+                        sh 'mkdir -p ~/.kube && cat $KUBECONFIG > ~/.kube/config'
+                        
+                        // Use the correct context from kubeconfig
+                        sh "kubectl config use-context ${env.K8S_CONTEXT}"
+                        
+                        sh """
+                            echo "Creating/updating Docker registry secret..."
+                            kubectl delete secret nexus-reg-secret -n ${env.K8S_NAMESPACE} --ignore-not-found=true
+                            
+                            kubectl create secret docker-registry nexus-reg-secret \\
+                                --docker-server=${env.DOCKER_REGISTRY} \\
+                                --docker-username=${BUILD_DOCKER_CREDENTIALS_USR} \\
+                                --docker-password=${BUILD_DOCKER_CREDENTIALS_PSW} \\
+                                --docker-email=noreply@lumen.com \\
+                                -n ${env.K8S_NAMESPACE}
+                            
+                            kubectl get secret nexus-reg-secret -n ${env.K8S_NAMESPACE}
+                        """
+                    }
+                }
+            }
+        }
+
+        stage('Deploy') {
+            steps {
+                script {
+                    echo "Deploying SN-Notifier to namespace: ${env.K8S_NAMESPACE}"
+                    
+                    IMAGE_FULL = "${env.DOCKER_REGISTRY}/${env.DOCKER_IMAGE_NAME}:${env.IMAGE_TAG}"
+
+                    withCredentials([file(credentialsId: env.KUBECONFIG_CREDENTIAL_ID, variable: 'KUBECONFIG')]) {
+                        sh 'mkdir -p ~/.kube && cat $KUBECONFIG > ~/.kube/config'
+                        
+                        // Use the correct context from kubeconfig
+                        sh "kubectl config use-context ${env.K8S_CONTEXT}"
+                        
+                        // Update k8s manifests with new image
+                        sh """
+                            cd cicd/k8s
+                            
+                            # Update image in CronJob manifest
+                            sed -i 's|image:.*|image: ${IMAGE_FULL}|g' cronjob.yaml
+                            
+                            # Update namespace in all manifests
+                            sed -i 's|namespace:.*|namespace: ${env.K8S_NAMESPACE}|g' *.yaml
+                            
+                            # Update imagePullSecrets to use nexus-reg-secret
+                            sed -i 's|imagePullSecrets:.*|imagePullSecrets:\\n      - name: nexus-reg-secret|g' cronjob.yaml
+                            
+                            echo "Updated manifests:"
+                            echo "  Image: ${IMAGE_FULL}"
+                            echo "  Namespace: ${env.K8S_NAMESPACE}"
+                        """
+                        
+                        // Apply Kubernetes manifests
+                        sh """
+                            cd cicd/k8s
+                            
+                            echo "Applying Kubernetes manifests..."
+                            kubectl apply -f pvc.yaml
+                            kubectl apply -f configmap.yaml
+                            kubectl apply -f secret.yaml
+                            kubectl apply -f cronjob.yaml
+                            
+                            echo "Deployment completed successfully"
+                        """
+                        
+                        // Verify deployment
+                        sh """
+                            echo "Verifying deployment..."
+                            kubectl get cronjob sn-notifier -n ${env.K8S_NAMESPACE}
+                            kubectl describe cronjob sn-notifier -n ${env.K8S_NAMESPACE}
+                        """
+                    }
+                }
+            }
+        }
+
+        stage('Trigger Manual Run') {
+            steps {
+                script {
+                    echo "Triggering manual job execution to verify deployment..."
+                    
+                    withCredentials([file(credentialsId: env.KUBECONFIG_CREDENTIAL_ID, variable: 'KUBECONFIG')]) {
+                        sh 'mkdir -p ~/.kube && cat $KUBECONFIG > ~/.kube/config'
+                        
+                        // Use the correct context from kubeconfig
+                        sh "kubectl config use-context ${env.K8S_CONTEXT}"
+                        
+                        sh """
+                            kubectl create job --from=cronjob/sn-notifier manual-run-${BUILD_NUMBER} -n ${env.K8S_NAMESPACE}
+                            
+                            sleep 5
+                            
+                            # Wait for job to complete (timeout 5 minutes)
+                            kubectl wait --for=condition=complete --timeout=300s job/manual-run-${BUILD_NUMBER} -n ${env.K8S_NAMESPACE} || true
+                            
+                            # Show logs
+                            echo "Job logs:"
+                            kubectl logs job/manual-run-${BUILD_NUMBER} -n ${env.K8S_NAMESPACE} --tail=100 || echo "Job still running or failed"
+                        """
+                    }
+                }
+            }
+        }
+    }
+
+    post {
+        success {
+            echo "✅ SN-Notifier deployment successful!"
+            echo "Image: ${env.DOCKER_REGISTRY}/${env.DOCKER_IMAGE_NAME}:${env.IMAGE_TAG}"
+            echo "Namespace: ${env.K8S_NAMESPACE}"
+            echo "Build Parameters:"
+            echo "  - DEFAULT_CUID: ${params.DEFAULT_CUID}"
+            echo "  - EMAIL_METHOD: ${params.EMAIL_METHOD}"
+            echo "  - DEBUG_MODE: ${params.DEBUG_MODE}"
+            echo "CronJob will run every hour at minute 0"
+        }
+        failure {
+            echo "❌ SN-Notifier deployment failed. Check logs for details."
+        }
+        cleanup {
+            // Clean up Docker images to save space
+            sh """
+                docker rmi ${env.DOCKER_REGISTRY}/${env.DOCKER_IMAGE_NAME}:${env.IMAGE_TAG} || true
+                docker rmi ${env.DOCKER_REGISTRY}/${env.DOCKER_IMAGE_NAME}:latest || true
+            """
+        }
+    }
+}

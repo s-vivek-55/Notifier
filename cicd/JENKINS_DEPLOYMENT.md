@@ -72,7 +72,7 @@ environment {
    - **Definition**: Pipeline script from SCM
    - **SCM**: Git
    - **Repository URL**: Your repository URL
-   - **Script Path**: `py/Jenkinsfile`
+   - **Script Path**: `cicd/Jenkinsfile`
 
 3. **Build Triggers** (Optional):
    - Poll SCM: `H/15 * * * *` (Check every 15 minutes)
@@ -186,7 +186,7 @@ kubectl --kubeconfig=tag.ranch.kubeconfig edit configmap sn-notifier-config -n t
 
 **Method 2: Edit in Repository and Redeploy**
 
-1. Edit `k8s/configmap.yaml`
+1. Edit `cicd/k8s/configmap.yaml`
 2. Commit and push
 3. Trigger Jenkins build
 
