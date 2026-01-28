@@ -2,9 +2,7 @@
 .env
 .env.*
 *.env
-
-# Local K8s manifests with real secrets (template in cicd/k8s/ is safe)
-secret.local.yaml
+*.md
 
 # Python
 __pycache__/
