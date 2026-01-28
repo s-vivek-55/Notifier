@@ -759,23 +759,39 @@ def getEmaillist(target_cuid: str) -> Dict[str, str]:
     logger.info(f"Total emails fetched: {len(email_list)}")
     return email_list
 
-def send_no_change_requests_notification() -> None:
+def send_no_change_requests_notification(cuids: str, triggering_cuid: Optional[str] = None) -> None:
     """Send notification email when no overdue change requests are found"""
     logger.info("Sending notification for no overdue change requests")
     
+    # Get default CUID and triggering CUID details
+    client = create_sn_client()
+    default_cuid = getattr(loadConfig, 'DEFAULT_CUID', 'N/A')
+    
+    # Fetch default CUID user details
+    default_user = get_user_by_cuid(client, default_cuid) if default_cuid != 'N/A' else None
+    default_name = default_user.get('name', 'Unknown') if default_user else 'Unknown'
+    
+    # Fetch triggering CUID user details
+    triggering_user = get_user_by_cuid(client, triggering_cuid) if triggering_cuid else None
+    triggering_name = triggering_user.get('name', 'Unknown') if triggering_user else 'Unknown'
+    triggering_cuid_display = f"{triggering_cuid} ({triggering_name})" if triggering_cuid else default_cuid + f" ({default_name})"
+    
     subject = "SN-Notifier: No Overdue Change Requests"
-    body = """<html>
+    body = f"""<html>
 <head>
     <style>
-        body { font-family: Arial, sans-serif; }
-        .header { color: #00A3E0; font-size: 18px; font-weight: bold; margin-bottom: 10px; }
-        .message { font-size: 14px; color: #333; margin-bottom: 20px; }
-        .footer { margin-top: 30px; padding-top: 20px; border-top: 2px solid #00A3E0; font-family: Arial, sans-serif; }
-        .footer-regards { font-size: 14px; color: #333; margin: 0 0 2px 0; }
-        .footer-table { width: 100%; border: none; border-collapse: collapse; }
-        .footer-table td { border: none; padding: 0; }
-        .footer-app { font-size: 16px; font-weight: bold; color: #00A3E0; }
-        .footer-credit { font-size: 10px; color: #999; font-style: italic; text-align: right; }
+        body {{ font-family: Arial, sans-serif; }}
+        .header {{ color: #00A3E0; font-size: 18px; font-weight: bold; margin-bottom: 10px; }}
+        .message {{ font-size: 14px; color: #333; margin-bottom: 20px; }}
+        .info-table {{ width: 100%; border-collapse: collapse; margin: 15px 0; }}
+        .info-table th {{ background-color: #00A3E0; color: white; padding: 8px; text-align: left; font-size: 13px; }}
+        .info-table td {{ padding: 8px; border-bottom: 1px solid #ddd; font-size: 13px; }}
+        .footer {{ margin-top: 30px; padding-top: 20px; border-top: 2px solid #00A3E0; font-family: Arial, sans-serif; }}
+        .footer-regards {{ font-size: 14px; color: #333; margin: 0 0 2px 0; }}
+        .footer-table {{ width: 100%; border: none; border-collapse: collapse; }}
+        .footer-table td {{ border: none; padding: 0; }}
+        .footer-app {{ font-size: 16px; font-weight: bold; color: #00A3E0; }}
+        .footer-credit {{ font-size: 10px; color: #999; font-style: italic; text-align: right; }}
     </style>
 </head>
 <body>
@@ -784,12 +800,26 @@ def send_no_change_requests_notification() -> None:
         <p>No emails were triggered for GCRs (Global Change Requests) during this run.</p>
         <p>All change requests are either up to date or not overdue by more than 1 hour.</p>
     </div>
+    <table class="info-table">
+        <tr>
+            <th>Parameter</th>
+            <th>Value</th>
+        </tr>
+        <tr>
+            <td><strong>Default CUID (Configured)</strong></td>
+            <td>{default_cuid} ({default_name})</td>
+        </tr>
+        <tr>
+            <td><strong>Triggering CUID (Executed For)</strong></td>
+            <td>{triggering_cuid_display}</td>
+        </tr>
+    </table>
     <div class="footer">
         <p class="footer-regards">Regards,</p>
         <table class="footer-table">
             <tr>
                 <td class="footer-app">SN-Notifier</td>
-                <td class="footer-credit">Created by S Vivek</td>
+                <td class="footer-credit">Created by <span style>S Vivek</span></td>
             </tr>
         </table>
     </div>
@@ -806,7 +836,7 @@ def send_no_change_requests_notification() -> None:
     except Exception as e:
         logger.error(f"Failed to send no-overdue-requests notification: {e}")
 
-def getChangeRequests(cuids: str, query_params: Optional[Dict] = None) -> Dict:
+def getChangeRequests(cuids: str, query_params: Optional[Dict] = None, triggering_cuid: Optional[str] = None) -> Dict:
     """Fetch and process overdue change requests for the given CUIDs"""
     logger.info(f"Fetching change requests for CUIDs: {cuids}")
     
@@ -833,7 +863,7 @@ def getChangeRequests(cuids: str, query_params: Optional[Dict] = None) -> Dict:
     
     if not change_requests:
         logger.info(f"No change requests found for CUIDs: {cuids}")
-        send_no_change_requests_notification()
+        send_no_change_requests_notification(cuids, triggering_cuid=triggering_cuid)
         return []
     
     logger.info(f"Found {len(change_requests)} change requests and the details are numbered below:")
@@ -855,7 +885,7 @@ def getChangeRequests(cuids: str, query_params: Optional[Dict] = None) -> Dict:
     # Send notification if no overdue requests found
     if not overdue_requests:
         logger.info("No overdue change requests found")
-        send_no_change_requests_notification()
+        send_no_change_requests_notification(cuids, triggering_cuid=triggering_cuid)
     
     # Send emails for overdue requests
     if overdue_requests:

@@ -325,6 +325,7 @@ pipeline {
                             cd cicd/k8s
                             
                             echo "Applying Kubernetes manifests..."
+                            kubectl apply -f serviceaccount.yaml
                             kubectl apply -f pvc.yaml
                             kubectl apply -f configmap.yaml
                             

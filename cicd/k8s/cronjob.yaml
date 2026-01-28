@@ -17,6 +17,9 @@ spec:
             app: sn-notifier
         spec:
           restartPolicy: OnFailure
+          serviceAccountName: sn-notifier-sa
+          imagePullSecrets:
+          - name: nexus-reg-secret
           containers:
           - name: sn-notifier
             image: your-registry/sn-notifier:latest  # Update with your actual image

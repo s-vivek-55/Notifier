@@ -4,16 +4,16 @@ metadata:
   name: sn-notifier-config
   namespace: tag-dev
 data:
-  # Default CUID for queries
-  DEFAULT_CUID: "ad30994"
+  # Default CUID for queries (replaced by Jenkins build parameter)
+  DEFAULT_CUID: "REPLACE_WITH_JENKINS_PARAM"
   
   # ServiceNow Configuration
-  SN_BASE_URL: "https://your-servicenow-instance.service-now.com"
+  SN_BASE_URL: "https://mysupportdesk.service-now.com"
   
   # Email Configuration
   EMAIL_FROM: "SN-Notifier@Lumen.com"
   EMAIL_METHOD: "smtp"
-  SMTP_SERVER: "mailgate.uswc.uswest.com"
+  SMTP_SERVER: "REPLACE_WITH_JENKINS_CREDENTIAL"
   SMTP_PORT: "587"
   NOTIFICATION_EMAILS: "admin@example.com"
   

@@ -30,7 +30,7 @@ if __name__ == "__main__":
         cmd_cuid = util.loadConfig.DEFAULT_CUID
     print(f"Using CUID: {cmd_cuid}")
     cuids =',' .join(util.getEmaillist(cmd_cuid).values())
-    util.getChangeRequests(cuids)
+    util.getChangeRequests(cuids, triggering_cuid=cmd_cuid)
     # util.getIncidents()
 
     # util.getTasks()
