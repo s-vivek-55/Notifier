@@ -336,7 +336,6 @@ pipeline {
                         sh """
                             echo "Verifying deployment..."
                             kubectl get cronjob sn-notifier -n ${env.K8S_NAMESPACE}
-                            kubectl describe cronjob sn-notifier -n ${env.K8S_NAMESPACE}
                         """
                     }
                 }
