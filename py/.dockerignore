@@ -1,0 +1,45 @@
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Logs
+logs/
+*.log
+
+# Virtual environments
+venv/
+env/
+ENV/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Git
+.git/
+.gitignore
+
+# Documentation
+*.md
+!README.md
+
+# Kubernetes manifests (not needed in container)
+k8s/
+
+# Environment files (secrets handled via k8s)
+.env
+
+# Cache directory (created at runtime)
+cache/
+
+# Test files
+tests/
+*.test.py
+
+# CI/CD
+Jenkinsfile
+.dockerignore

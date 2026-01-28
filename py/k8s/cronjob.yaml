@@ -1,0 +1,42 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: sn-notifier
+  namespace: tag-dev
+spec:
+  # Run every hour at minute 0
+  schedule: "0 * * * *"
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  concurrencyPolicy: Forbid  # Don't run concurrent jobs
+  jobTemplate:
+    spec:
+      template:
+        metadata:
+          labels:
+            app: sn-notifier
+        spec:
+          restartPolicy: OnFailure
+          containers:
+          - name: sn-notifier
+            image: your-registry/sn-notifier:latest  # Update with your actual image
+            imagePullPolicy: Always
+            envFrom:
+            - configMapRef:
+                name: sn-notifier-config
+            - secretRef:
+                name: sn-notifier-secret
+            resources:
+              requests:
+                memory: "256Mi"
+                cpu: "100m"
+              limits:
+                memory: "512Mi"
+                cpu: "500m"
+            volumeMounts:
+            - name: cache-volume
+              mountPath: /app/cache
+          volumes:
+          - name: cache-volume
+            persistentVolumeClaim:
+              claimName: sn-notifier-cache-pvc

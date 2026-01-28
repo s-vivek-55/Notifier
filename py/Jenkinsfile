@@ -1,0 +1,224 @@
+pipeline {
+    agent any
+    
+    environment {
+        // Docker registry configuration
+        DOCKER_REGISTRY = 'your-docker-registry.com'
+        IMAGE_NAME = 'sn-notifier'
+        IMAGE_TAG = "${env.BUILD_NUMBER}"
+        DOCKER_IMAGE = "${DOCKER_REGISTRY}/${IMAGE_NAME}:${IMAGE_TAG}"
+        
+        // Kubernetes configuration
+        K8S_NAMESPACE = 'tag-dev'
+        KUBECONFIG_CREDENTIAL_ID = 'rancher-kubeconfig-tag-dev'
+        
+        // ServiceNow credentials (stored in Jenkins credentials)
+        SN_CREDENTIALS = credentials('servicenow-credentials')
+    }
+    
+    parameters {
+        choice(
+            name: 'ENVIRONMENT',
+            choices: ['tag-dev', 'tag-test'],
+            description: 'Target environment to deploy'
+        )
+        booleanParam(
+            name: 'CLEAR_CACHE',
+            defaultValue: false,
+            description: 'Clear cache after deployment'
+        )
+        string(
+            name: 'CACHE_TTL',
+            defaultValue: '14400',
+            description: 'Cache TTL in seconds (default: 4 hours)'
+        )
+    }
+    
+    stages {
+        stage('Checkout') {
+            steps {
+                checkout scm
+            }
+        }
+        
+        stage('Build Docker Image') {
+            steps {
+                script {
+                    dir('py') {
+                        echo "Building Docker image: ${DOCKER_IMAGE}"
+                        sh """
+                            docker build -t ${DOCKER_IMAGE} .
+                            docker tag ${DOCKER_IMAGE} ${DOCKER_REGISTRY}/${IMAGE_NAME}:latest
+                        """
+                    }
+                }
+            }
+        }
+        
+        stage('Push to Registry') {
+            steps {
+                script {
+                    echo "Pushing image to registry"
+                    // Assuming Docker credentials are configured in Jenkins
+                    withDockerRegistry([credentialsId: 'docker-registry-credentials', url: "https://${DOCKER_REGISTRY}"]) {
+                        sh """
+                            docker push ${DOCKER_IMAGE}
+                            docker push ${DOCKER_REGISTRY}/${IMAGE_NAME}:latest
+                        """
+                    }
+                }
+            }
+        }
+        
+        stage('Update Kubernetes Manifests') {
+            steps {
+                script {
+                    dir('py/k8s') {
+                        // Update image in CronJob manifest
+                        sh """
+                            sed -i 's|image:.*|image: ${DOCKER_IMAGE}|g' cronjob.yaml
+                        """
+                        
+                        // Update namespace if different
+                        sh """
+                            sed -i 's|namespace:.*|namespace: ${params.ENVIRONMENT}|g' *.yaml
+                        """
+                        
+                        // Update cache TTL if changed
+                        sh """
+                            sed -i 's|CACHE_TTL:.*|CACHE_TTL: "${params.CACHE_TTL}"|g' configmap.yaml
+                        """
+                    }
+                }
+            }
+        }
+        
+        stage('Deploy to Rancher') {
+            steps {
+                script {
+                    // Use kubeconfig from Jenkins credentials
+                    withCredentials([file(credentialsId: "${KUBECONFIG_CREDENTIAL_ID}", variable: 'KUBECONFIG')]) {
+                        dir('py/k8s') {
+                            echo "Deploying to ${params.ENVIRONMENT} namespace"
+                            
+                            // Apply manifests
+                            sh """
+                                kubectl --kubeconfig=\$KUBECONFIG config use-context ${params.ENVIRONMENT}
+                                kubectl --kubeconfig=\$KUBECONFIG apply -f pvc.yaml
+                                kubectl --kubeconfig=\$KUBECONFIG apply -f configmap.yaml
+                                kubectl --kubeconfig=\$KUBECONFIG apply -f secret.yaml
+                                kubectl --kubeconfig=\$KUBECONFIG apply -f cronjob.yaml
+                            """
+                        }
+                    }
+                }
+            }
+        }
+        
+        stage('Update Secrets') {
+            steps {
+                script {
+                    withCredentials([file(credentialsId: "${KUBECONFIG_CREDENTIAL_ID}", variable: 'KUBECONFIG')]) {
+                        // Update ServiceNow credentials from Jenkins secrets
+                        sh """
+                            kubectl --kubeconfig=\$KUBECONFIG -n ${params.ENVIRONMENT} \
+                                create secret generic sn-notifier-secret \
+                                --from-literal=SN_TENANT_ID='${SN_CREDENTIALS_USR}' \
+                                --from-literal=SN_CLIENT_ID='${SN_CREDENTIALS_PSW}' \
+                                --from-literal=SN_CLIENT_SECRET='${env.SN_CLIENT_SECRET}' \
+                                --dry-run=client -o yaml | \
+                                kubectl --kubeconfig=\$KUBECONFIG apply -f -
+                        """
+                    }
+                }
+            }
+        }
+        
+        stage('Verify Deployment') {
+            steps {
+                script {
+                    withCredentials([file(credentialsId: "${KUBECONFIG_CREDENTIAL_ID}", variable: 'KUBECONFIG')]) {
+                        echo "Verifying deployment"
+                        sh """
+                            kubectl --kubeconfig=\$KUBECONFIG -n ${params.ENVIRONMENT} get cronjob sn-notifier
+                            kubectl --kubeconfig=\$KUBECONFIG -n ${params.ENVIRONMENT} get pvc sn-notifier-cache-pvc
+                            kubectl --kubeconfig=\$KUBECONFIG -n ${params.ENVIRONMENT} describe cronjob sn-notifier
+                        """
+                    }
+                }
+            }
+        }
+        
+        stage('Clear Cache') {
+            when {
+                expression { params.CLEAR_CACHE == true }
+            }
+            steps {
+                script {
+                    withCredentials([file(credentialsId: "${KUBECONFIG_CREDENTIAL_ID}", variable: 'KUBECONFIG')]) {
+                        echo "Clearing cache..."
+                        sh """
+                            # Find the most recent pod from the cronjob
+                            POD=\$(kubectl --kubeconfig=\$KUBECONFIG -n ${params.ENVIRONMENT} get pods \
+                                -l app=sn-notifier --sort-by=.metadata.creationTimestamp \
+                                -o jsonpath='{.items[-1].metadata.name}' 2>/dev/null || echo "")
+                            
+                            if [ -n "\$POD" ]; then
+                                kubectl --kubeconfig=\$KUBECONFIG -n ${params.ENVIRONMENT} \
+                                    exec \$POD -- rm -rf /app/cache/*.cache || true
+                                echo "Cache cleared successfully"
+                            else
+                                echo "No running pod found to clear cache, cache will be cleared on next run"
+                            fi
+                        """
+                    }
+                }
+            }
+        }
+        
+        stage('Trigger Manual Run') {
+            when {
+                expression { params.CLEAR_CACHE == true }
+            }
+            steps {
+                script {
+                    withCredentials([file(credentialsId: "${KUBECONFIG_CREDENTIAL_ID}", variable: 'KUBECONFIG')]) {
+                        echo "Triggering manual job execution..."
+                        sh """
+                            kubectl --kubeconfig=\$KUBECONFIG -n ${params.ENVIRONMENT} \
+                                create job --from=cronjob/sn-notifier manual-run-${BUILD_NUMBER}
+                        """
+                        
+                        // Wait for job to complete and show logs
+                        sh """
+                            sleep 5
+                            kubectl --kubeconfig=\$KUBECONFIG -n ${params.ENVIRONMENT} \
+                                wait --for=condition=complete --timeout=300s job/manual-run-${BUILD_NUMBER} || true
+                            kubectl --kubeconfig=\$KUBECONFIG -n ${params.ENVIRONMENT} \
+                                logs job/manual-run-${BUILD_NUMBER} --tail=50
+                        """
+                    }
+                }
+            }
+        }
+    }
+    
+    post {
+        success {
+            echo "Deployment successful!"
+            echo "Image: ${DOCKER_IMAGE}"
+            echo "Environment: ${params.ENVIRONMENT}"
+            echo "CronJob will run every hour at minute 0"
+        }
+        failure {
+            echo "Deployment failed. Check logs for details."
+        }
+        cleanup {
+            // Clean up Docker images
+            sh """
+                docker rmi ${DOCKER_IMAGE} || true
+                docker rmi ${DOCKER_REGISTRY}/${IMAGE_NAME}:latest || true
+            """
+        }
+    }
+}

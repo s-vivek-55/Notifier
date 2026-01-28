@@ -1,0 +1,27 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: sn-notifier-config
+  namespace: tag-dev
+data:
+  # Default CUID for queries
+  DEFAULT_CUID: "ad30994"
+  
+  # ServiceNow Configuration
+  SN_BASE_URL: "https://your-servicenow-instance.service-now.com"
+  
+  # Email Configuration
+  EMAIL_FROM: "SN-Notifier@Lumen.com"
+  EMAIL_METHOD: "smtp"
+  SMTP_SERVER: "mailgate.uswc.uswest.com"
+  SMTP_PORT: "587"
+  NOTIFICATION_EMAILS: "admin@example.com"
+  
+  # Assignment Groups (comma-separated sys_ids)
+  ASSIGNMENT_GROUPS: "1b2ef6261bb1509047e87449cc4bcbd6,4be64233db70abc4c03cf7951d9619f6,526567a11bdb67c0e13b7510cd4bcb1c,5a40da91db595c58bf9e182813961982,686e7fe34fc916c4cac0495d0210c704,687011100f18fe80b93d5d78a1050e11,98d5bd3b1b2e23444dddda83cd4bcb5e,a17be2a2db19a70c16795887dc961902,be94dfae4fba4600cac0495d0210c763,cc847f96db146b0051dcfb731d9619e6,dcf7fbdedb1d6f0ce9d3f3261d961978"
+  
+  # Debug mode
+  DEBUG_MODE: "false"
+  
+  # Cache configuration (in seconds)
+  CACHE_TTL: "14400"  # 4 hours = 14400 seconds

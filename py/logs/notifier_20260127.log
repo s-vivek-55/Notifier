@@ -1,0 +1,6 @@
+2026-01-27 18:26:20,201 - util - INFO - Getting email list for CUID: AD30994
+2026-01-27 18:26:20,202 - util - INFO - Creating new ServiceNow client instance
+2026-01-27 18:26:29,369 - util - INFO - No reportees found for Sompalli Vivekchowdary, adding their own email
+2026-01-27 18:26:29,369 - util - INFO - Total emails fetched: 1
+2026-01-27 18:26:29,369 - util - INFO - Fetching change requests for CUIDs: AD30994
+2026-01-27 18:26:31,604 - util - INFO - No change requests found for CUIDs: AD30994
