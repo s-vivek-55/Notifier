@@ -327,7 +327,6 @@ pipeline {
                             echo "Applying Kubernetes manifests..."
                             kubectl apply -f pvc.yaml
                             kubectl apply -f configmap.yaml
-                            kubectl apply -f secret.yaml
                             kubectl apply -f cronjob.yaml
                             
                             echo "Deployment completed successfully"
