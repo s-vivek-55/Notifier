@@ -108,6 +108,13 @@ pipeline {
         disableConcurrentBuilds()
     }
 
+    triggers {
+        // Poll SCM every 5 minutes for changes
+        pollSCM('H/5 * * * *')
+        // Or use GitHub webhook for instant triggers (preferred)
+        // Configure webhook in GitHub: https://github.com/CenturyLink/SN-Notifier/settings/hooks
+    }
+
     parameters {
         string(
             name: 'DEFAULT_CUID',
