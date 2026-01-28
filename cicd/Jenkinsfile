@@ -98,7 +98,7 @@ pipeline {
     }
 
     agent {
-        label 'docker'  // UPDATE: Your Jenkins agent label that has Docker installed
+        label 'Docker-enabled'  // UPDATE: Your Jenkins agent label that has Docker installed
     }
 
     options {
