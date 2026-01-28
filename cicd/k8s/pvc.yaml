@@ -5,8 +5,8 @@ metadata:
   namespace: tag-dev
 spec:
   accessModes:
-    - ReadWriteMany  # Allows multiple pods to access if needed
+    - ReadWriteOnce  # Changed from ReadWriteMany for better compatibility
   resources:
     requests:
       storage: 1Gi
-  storageClassName: standard  # Update based on your cluster's storage class
+  # storageClassName will use cluster's default storage class if not specified
