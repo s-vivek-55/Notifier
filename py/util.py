@@ -478,6 +478,7 @@ def send_email_notification(to_emails: Any,
         # Use config values if not provided
         from_email = from_email or getattr(loadConfig, 'EMAIL_FROM', 'noreply@example.com')
         smtp_server = smtp_server or getattr(loadConfig, 'SMTP_SERVER', 'smtp.gmail.com')
+        smtp_port = smtp_port or int(getattr(loadConfig, 'SMTP_PORT', 587))
         smtp_user = smtp_user or getattr(loadConfig, 'SMTP_USER', None)
         smtp_password = smtp_password or getattr(loadConfig, 'SMTP_PASSWORD', None)
         
