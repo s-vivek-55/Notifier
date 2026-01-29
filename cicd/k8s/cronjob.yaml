@@ -17,7 +17,7 @@ spec:
             app: sn-notifier
         spec:
           restartPolicy: OnFailure
-          serviceAccountName: sn-notifier-sa
+          # Using default service account - no special RBAC permissions needed
           imagePullSecrets:
           - name: nexus-reg-secret
           containers:
