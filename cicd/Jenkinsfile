@@ -325,9 +325,17 @@ pipeline {
                             cd cicd/k8s
                             
                             echo "Applying Kubernetes manifests..."
-                            # Note: serviceaccount.yaml is intentionally skipped
-                            # RBAC resources must be applied separately with cluster admin privileges
-                            # See rbac-setup.yaml for initial setup instructions
+                            
+                            # Recreate PVC if spec has changed (PVC specs are immutable)
+                            echo "Checking PVC..."
+                            if kubectl get pvc sn-notifier-cache-pvc -n ${env.K8S_NAMESPACE} > /dev/null 2>&1; then
+                                echo "PVC exists. Deleting to apply new configuration..."
+                                kubectl delete cronjob sn-notifier -n ${env.K8S_NAMESPACE} --ignore-not-found=true
+                                kubectl delete pvc sn-notifier-cache-pvc -n ${env.K8S_NAMESPACE} --ignore-not-found=true
+                                echo "Waiting for PVC deletion to complete..."
+                                sleep 5
+                            fi
+                            
                             kubectl apply -f pvc.yaml
                             kubectl apply -f configmap.yaml
                             
