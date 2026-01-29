@@ -210,7 +210,7 @@ pipeline {
                                 --from-literal=SN_BASE_URL='https://mysupportdesk.service-now.com' \\
                                 --from-literal=EMAIL_FROM='SN-Notifier@Lumen.com' \\
                                 --from-literal=SMTP_SERVER=\$SMTP_SERVER \\
-                                --from-literal=SMTP_PORT='587' \\
+                                --from-literal=SMTP_PORT='25' \\
                                 --from-literal=CACHE_TTL='14400' \\
                                 -n ${env.K8S_NAMESPACE} \\
                                 --dry-run=client -o yaml | kubectl apply -f -

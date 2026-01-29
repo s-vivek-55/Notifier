@@ -18,6 +18,10 @@ spec:
         spec:
           restartPolicy: OnFailure
           # Using default service account - no special RBAC permissions needed
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000  # Ensures PVC is writable by user 1000
           imagePullSecrets:
           - name: nexus-reg-secret
           containers:

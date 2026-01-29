@@ -520,7 +520,7 @@ def send_email_notification(to_emails: Any,
                 all_recipients.append(cc_emails)
         
         # Send email
-        with smtplib.SMTP(smtp_server, smtp_port) as server:
+        with smtplib.SMTP(smtp_server, smtp_port, timeout=30) as server:
             server.starttls()
             if smtp_user and smtp_password:
                 server.login(smtp_user, smtp_password)
