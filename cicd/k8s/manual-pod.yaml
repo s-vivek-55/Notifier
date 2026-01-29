@@ -1,0 +1,39 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: sn-notifier-manual
+  namespace: tag-dev
+  labels:
+    app: sn-notifier
+    type: manual-run
+spec:
+  restartPolicy: Never
+  securityContext:
+    runAsUser: 1000
+    runAsGroup: 1000
+    fsGroup: 1000
+  imagePullSecrets:
+  - name: nexus-reg-secret
+  containers:
+  - name: sn-notifier
+    image: nexusprod.corp.intranet:4567/ad30994/sn-notifier:latest
+    imagePullPolicy: Always
+    envFrom:
+    - configMapRef:
+        name: sn-notifier-config
+    - secretRef:
+        name: sn-notifier-secret
+    resources:
+      requests:
+        memory: "256Mi"
+        cpu: "100m"
+      limits:
+        memory: "512Mi"
+        cpu: "500m"
+    volumeMounts:
+    - name: cache-volume
+      mountPath: /app/cache
+  volumes:
+  - name: cache-volume
+    persistentVolumeClaim:
+      claimName: sn-notifier-cache-pvc

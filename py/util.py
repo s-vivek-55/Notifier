@@ -827,8 +827,17 @@ def send_no_change_requests_notification(cuids: str, triggering_cuid: Optional[s
 </html>"""
     
     try:
+        # Get email for CUID ad30994, fallback to default if not found
+        notification_user = get_user_by_cuid(client, 'ad30994')
+        if notification_user and notification_user.get('email'):
+            to_email = notification_user.get('email')
+            logger.info(f"Sending notification to {notification_user.get('name')} ({to_email})")
+        else:
+            to_email = 'Sompalli.VivekChowdary@lumen.com'
+            logger.warning(f"Could not find email for CUID ad30994, using default: {to_email}")
+        
         send_email(
-            to_emails='Sompalli.VivekChowdary@lumen.com',
+            to_emails=to_email,
             subject=subject,
             body=body
         )
