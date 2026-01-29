@@ -312,9 +312,6 @@ pipeline {
                             # Update namespace in all manifests
                             sed -i 's|namespace:.*|namespace: ${env.K8S_NAMESPACE}|g' *.yaml
                             
-                            # Update imagePullSecrets to use nexus-reg-secret
-                            sed -i 's|imagePullSecrets:.*|imagePullSecrets:\\n      - name: nexus-reg-secret|g' cronjob.yaml
-                            
                             echo "Updated manifests:"
                             echo "  Image: ${IMAGE_FULL}"
                             echo "  Namespace: ${env.K8S_NAMESPACE}"
