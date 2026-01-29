@@ -61,8 +61,6 @@ SN-Notifier/
 │   ├── loadConfig.py            # Configuration loader
 │   ├── requirements.txt         # Dependencies
 │   ├── .env                     # Environment configuration (not in version control)
-│   ├── cache/                   # Cache directory
-│   └── logs/                    # Application logs
 ├── cicd/                        # Deployment files
 │   ├── Dockerfile               # Container definition
 │   ├── Jenkinsfile              # Pipeline configuration
@@ -153,12 +151,6 @@ For questions, issues, or feature requests, please contact:
 **Email**: Sompalli.VivekChowdary@lumen.com
 
 ---
-
-## License
-
-[Specify your license here]
-Securely authenticates with the ticketing system using configured credentials 2. **Data Retrieval**: Queries for overdue change requests based on configured groups or specific users 3. **User Lookup**: Identifies assignees and their supervisors for each change request 4. **Notification Generation**: Creates formatted email notifications with relevant details 5. **Delivery**: Sends notifications to appropriate stakeholders 6. **Logging**: Records all activities and errors for audit and troubleshooting 3. Make your changes 4. Submit & Monitoring
-
 The application maintains detailed logs organized by date. Logs include:
 
 - System interactions and responses
