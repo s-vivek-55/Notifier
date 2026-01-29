@@ -325,7 +325,9 @@ pipeline {
                             cd cicd/k8s
                             
                             echo "Applying Kubernetes manifests..."
-                            kubectl apply -f serviceaccount.yaml
+                            # Note: serviceaccount.yaml is intentionally skipped
+                            # RBAC resources must be applied separately with cluster admin privileges
+                            # See rbac-setup.yaml for initial setup instructions
                             kubectl apply -f pvc.yaml
                             kubectl apply -f configmap.yaml
                             
