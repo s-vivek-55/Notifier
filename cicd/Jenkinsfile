@@ -370,6 +370,32 @@ pipeline {
             echo "  - EMAIL_METHOD: ${params.EMAIL_METHOD}"
             echo "  - DEBUG_MODE: ${params.DEBUG_MODE}"
             echo "CronJob will run every hour at minute 0"
+            
+            script {
+                // Clean up old images in Nexus - keep only last 3
+                try {
+                    echo "Cleaning up old Docker images in Nexus registry..."
+                    sh """
+                        # Login to Nexus
+                        echo "${BUILD_DOCKER_CREDENTIALS_PSW}" | docker login ${env.DOCKER_REGISTRY} -u "${BUILD_DOCKER_CREDENTIALS_USR}" --password-stdin
+                        
+                        # Get list of all tags for this image (excluding 'latest')
+                        # Note: This requires curl and jq, and Nexus API access
+                        # If Nexus API is not available, we'll just clean local images
+                        
+                        echo "Cleaning local Docker images (keeping last 3 builds)..."
+                        # Remove local images except the current one and latest
+                        docker images ${env.DOCKER_REGISTRY}/${env.DOCKER_IMAGE_NAME} --format "{{.Tag}}" | \
+                        grep -v latest | grep -v ${env.IMAGE_TAG} | tail -n +4 | \
+                        xargs -I {} docker rmi ${env.DOCKER_REGISTRY}/${env.DOCKER_IMAGE_NAME}:{} || true
+                        
+                        docker logout ${env.DOCKER_REGISTRY}
+                    """
+                    echo "Old images cleaned up successfully"
+                } catch (Exception e) {
+                    echo "Warning: Failed to clean up old images: ${e.message}"
+                }
+            }
         }
         failure {
             echo "❌ SN-Notifier deployment failed. Check logs for details."

@@ -5,7 +5,7 @@ metadata:
   namespace: tag-dev
 spec:
   accessModes:
-    - ReadWriteOnce  # Changed from ReadWriteMany for better compatibility
+    - ReadWriteMany  # Allows multiple pods to mount the volume for manual triggers
   resources:
     requests:
       storage: 1Gi
