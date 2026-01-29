@@ -520,8 +520,10 @@ def send_email_notification(to_emails: Any,
                 all_recipients.append(cc_emails)
         
         # Send email
-        with smtplib.SMTP(smtp_server, smtp_port, timeout=30) as server:
-            server.starttls()
+        with smtplib.SMTP(smtp_server, smtp_port, timeout=60) as server:
+            # Only use STARTTLS for port 587 (submission port)
+            if smtp_port == 587:
+                server.starttls()
             if smtp_user and smtp_password:
                 server.login(smtp_user, smtp_password)
             server.sendmail(from_email, all_recipients, msg.as_string())
