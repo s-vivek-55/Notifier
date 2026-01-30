@@ -88,6 +88,8 @@ pipeline {
         
         // SMTP Configuration (from Jenkins secrets)
         SMTP_SERVER_CREDENTIAL = 'sn-notifier-smtp-server'
+        EMAIL_FROM_CREDENTIAL = 'sn-notifier-email-from'
+        SN_BASE_URL = 'sn-base-url'
         
         // Application Configuration
         APP_NAME = 'sn-notifier'
@@ -194,7 +196,9 @@ pipeline {
                     
                     withCredentials([
                         file(credentialsId: env.KUBECONFIG_CREDENTIAL_ID, variable: 'KUBECONFIG'),
-                        string(credentialsId: env.SMTP_SERVER_CREDENTIAL, variable: 'SMTP_SERVER')
+                        string(credentialsId: env.SMTP_SERVER_CREDENTIAL, variable: 'SMTP_SERVER'),
+                        string(credentialsId: env.EMAIL_FROM_CREDENTIAL, variable: 'EMAIL_FROM'),
+                        string(credentialsId: env.SN_BASE_URL, variable: 'SN_BASE_URL')
                     ]) {
                         sh 'mkdir -p ~/.kube && cat $KUBECONFIG > ~/.kube/config'
                         
@@ -207,8 +211,8 @@ pipeline {
                                 --from-literal=DEFAULT_CUID='${params.DEFAULT_CUID}' \\
                                 --from-literal=EMAIL_METHOD='${params.EMAIL_METHOD}' \\
                                 --from-literal=DEBUG_MODE='${params.DEBUG_MODE}' \\
-                                --from-literal=SN_BASE_URL='https://mysupportdesk.service-now.com' \\
-                                --from-literal=EMAIL_FROM='SN-Notifier@Lumen.com' \\
+                                --from-literal=SN_BASE_URL='${env.SN_BASE_URL}' \\
+                                --from-literal=EMAIL_FROM=\$EMAIL_FROM \\
                                 --from-literal=SMTP_SERVER=\$SMTP_SERVER \\
                                 --from-literal=SMTP_PORT='25' \\
                                 --from-literal=CACHE_TTL='14400' \\
