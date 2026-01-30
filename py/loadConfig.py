@@ -13,7 +13,7 @@ CLIENT_SECRET = os.getenv('SN_CLIENT_SECRET')
 BASE_URL = os.getenv('SN_BASE_URL')
 
 # Email configuration
-EMAIL_FROM = os.getenv('EMAIL_FROM', 'SN-Notifier@Lumen.com')
+EMAIL_FROM = os.getenv('EMAIL_FROM', 'ServiceNow-Escalation@Lumen.com')
 EMAIL_METHOD = os.getenv('EMAIL_METHOD', 'smtp')  # Options: 'smtp' or 'outlook'
 SMTP_SERVER = os.getenv('SMTP_SERVER', '')
 SMTP_PORT = int(os.getenv('SMTP_PORT', '587'))
