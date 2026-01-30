@@ -822,7 +822,7 @@ def send_no_change_requests_notification(cuids: str, triggering_cuid: Optional[s
         <table class="footer-table">
             <tr>
                 <td class="footer-app">SN-Notifier</td>
-                <td class="footer-credit">Created by <span style>S Vivek</span></td>
+                <td class="footer-credit">Created by <span style="font-style: italic;color: #00A3E0;">S Vivek</span></td>
             </tr>
         </table>
     </div>
