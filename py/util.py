@@ -454,7 +454,7 @@ def create_html_table_email(title: str,
         <p class="footer-regards">Regards,</p>
         <table class="footer-table">
             <tr>
-                <td class="footer-app">SN-Notifier</td>
+                <td class="footer-app">ServiceNow Escalation</td>
                 <td class="footer-credit">Created by <span style="font-style: italic;color: #00A3E0;">S Vivek</span></td>
             </tr>
         </table>
@@ -779,7 +779,7 @@ def send_no_change_requests_notification(cuids: str, triggering_cuid: Optional[s
     triggering_name = triggering_user.get('name', 'Unknown') if triggering_user else 'Unknown'
     triggering_cuid_display = f"{triggering_cuid} ({triggering_name})" if triggering_cuid else default_cuid + f" ({default_name})"
     
-    subject = "SN-Notifier: No Overdue Change Requests"
+    subject = "ServiceNow Escalation: No Overdue Change Requests"
     body = f"""<html>
 <head>
     <style>
@@ -821,7 +821,7 @@ def send_no_change_requests_notification(cuids: str, triggering_cuid: Optional[s
         <p class="footer-regards">Regards,</p>
         <table class="footer-table">
             <tr>
-                <td class="footer-app">SN-Notifier</td>
+                <td class="footer-app">ServiceNow Escalation</td>
                 <td class="footer-credit">Created by <span style="font-style: italic;color: #00A3E0;">S Vivek</span></td>
             </tr>
         </table>
