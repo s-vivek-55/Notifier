@@ -535,7 +535,7 @@ def fetch_all_reportees(client: getSnAccess.ServiceNowClient,
     # DEBUG: Check if specific known direct reports are in the fetched data
     known_reportees = ['AB90389', 'AC31968', 'SRSRIRA', 'AB75550', 'AA15511', 'AD62961', 'AD48227']
     found_cuids = {user.get('u_cuid'): user.get('name') for user in all_users if user.get('u_cuid') in known_reportees}
-    logger.info(f"DEBUG: Found {len(found_cuids)} of {len(known_reportees)} known RUDUPA reportees in fetched data:")
+    logger.debug(f"DEBUG: Found {len(found_cuids)} of {len(known_reportees)} known RUDUPA reportees in fetched data:")
     for cuid, name in found_cuids.items():
         logger.info(f"  - {cuid}: {name}")
     
@@ -576,13 +576,13 @@ def fetch_all_reportees(client: getSnAccess.ServiceNowClient,
                 else:
                     logger.debug(f"Could not extract manager sys_id for user {user.get('name')}: {manager_ref}")
         
-        logger.info(f"DEBUG: Total users with target manager sys_id {manager_sys_id}: {rudupa_count}")
+        logger.debug(f"DEBUG: Total users with target manager sys_id {manager_sys_id}: {rudupa_count}")
         
         logger.info(f"Built hierarchy map with {len(hierarchy_map)} managers")
         
         # DEBUG: Check direct reports for the target manager
         direct_reports = hierarchy_map.get(manager_sys_id, [])
-        logger.info(f"DEBUG: Direct reports for {manager.get('name')} (sys_id: {manager_sys_id}): {len(direct_reports)}")
+        logger.debug(f"DEBUG: Direct reports for {manager.get('name')} (sys_id: {manager_sys_id}): {len(direct_reports)}")
         if direct_reports:
             for dr in direct_reports[:5]:  # Show first 5
                 logger.debug(f"  - {dr.get('name')} (CUID: {dr.get('u_cuid')}, sys_id: {dr.get('sys_id')})")
@@ -617,7 +617,7 @@ def fetch_all_reportees(client: getSnAccess.ServiceNowClient,
         logger.info(f"HIERARCHY RESULTS FOR {manager.get('name')} (CUID: {manager_cuid})")
         logger.info(f"="*80)
         logger.info(f"Total users found in hierarchy: {len(email_list)}")
-        logger.info(f"\nList of all CUIDs found:")
+        logger.debug(f"\nList of all CUIDs found:")
         
         # Sort CUIDs for better readability
         sorted_cuids = sorted(email_list.values())
