@@ -27,5 +27,9 @@ ASSIGNMENT_GROUPS = os.getenv(
     '1b2ef6261bb1509047e87449cc4bcbd6,4be64233db70abc4c03cf7951d9619f6,526567a11bdb67c0e13b7510cd4bcb1c,5a40da91db595c58bf9e182813961982,686e7fe34fc916c4cac0495d0210c704,687011100f18fe80b93d5d78a1050e11,98d5bd3b1b2e23444dddda83cd4bcb5e,a17be2a2db19a70c16795887dc961902,be94dfae4fba4600cac0495d0210c763,cc847f96db146b0051dcfb731d9619e6,dcf7fbdedb1d6f0ce9d3f3261d961978'
 ).split(',')
 
+# Microsoft Teams Webhook
+# TEAMS_WEBHOOK_URL = os.getenv('TEAMS_WEBHOOK_URL', '')
+# TEAMS_NOTIFICATIONS_ENABLED = os.getenv('TEAMS_NOTIFICATIONS_ENABLED', 'false').lower() == 'true'
+
 # Debug mode
 DEBUG_MODE = os.getenv('DEBUG_MODE', 'False').lower() == 'true'

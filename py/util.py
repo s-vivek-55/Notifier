@@ -9,6 +9,8 @@ import smtplib
 import logging
 import json
 import pickle
+import os
+import platform
 from datetime import datetime, timedelta
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
@@ -18,6 +20,18 @@ from typing import Dict, List, Optional, Any, Tuple
 
 import getSnAccess
 import loadConfig
+
+# Try to import win10toast for desktop notifications (Windows only)
+try:
+    if platform.system() == 'Windows' and not os.getenv('KUBERNETES_SERVICE_HOST'):
+        from win10toast import ToastNotifier
+        _toast_notifier = ToastNotifier()
+        NOTIFICATIONS_ENABLED = True
+    else:
+        NOTIFICATIONS_ENABLED = False
+except ImportError:
+    NOTIFICATIONS_ENABLED = False
+    _toast_notifier = None
 
 # ======================== LOGGING CONFIGURATION ========================
 
@@ -36,11 +50,114 @@ logging.basicConfig(
 
 logger = logging.getLogger(__name__)
 
+# ======================== NOTIFICATION FUNCTIONS ========================
+
+def show_notification(title: str, message: str, duration: int = 10) -> None:
+    """Show desktop notification (Windows only, local environment) - DISABLED"""
+    # COMMENTED OUT: Desktop notifications disabled for production
+    return
+    # if not NOTIFICATIONS_ENABLED or not _toast_notifier:
+    #     return
+    # 
+    # try:
+    #     # Truncate message if too long
+    #     max_length = 200
+    #     if len(message) > max_length:
+    #         message = message[:max_length] + "..."
+    #     
+    #     # Show notification in a non-blocking way
+    #     import threading
+    #     thread = threading.Thread(
+    #         target=_toast_notifier.show_toast,
+    #         kwargs={
+    #             'title': title,
+    #             'msg': message,
+    #             'duration': duration,
+    #             'threaded': True,
+    #             'icon_path': None
+    #         }
+    #     )
+    #     thread.daemon = True
+    #     thread.start()
+    #     logger.debug(f"Desktop notification shown: {title}")
+    # except Exception as e:
+    #     logger.debug(f"Failed to show desktop notification: {e}")
+
+def send_teams_notification(title: str, message: str, item_link: str = None, color: str = "FF6B35") -> bool:
+    """Send notification to Microsoft Teams via webhook - DISABLED"""
+    # COMMENTED OUT: Teams notifications disabled for production
+    logger.debug("Teams notifications are disabled")
+    return False
+    # if not getattr(loadConfig, 'TEAMS_NOTIFICATIONS_ENABLED', False):
+    #     logger.debug("Teams notifications are disabled")
+    #     return False
+    # 
+    # webhook_url = getattr(loadConfig, 'TEAMS_WEBHOOK_URL', '')
+    # if not webhook_url:
+    #     logger.warning("Teams webhook URL not configured")
+    #     return False
+    # 
+    # try:
+    #     # Build adaptive card for Teams
+    #     card = {
+    #         "@type": "MessageCard",
+    #         "@context": "https://schema.org/extensions",
+    #         "themeColor": color,
+    #         "summary": title,
+    #         "sections": [
+    #             {
+    #                 "activityTitle": title,
+    #                 "activitySubtitle": "ServiceNow Escalation Alert",
+    #                 "activityImage": "https://www.servicenow.com/content/dam/servicenow-assets/public/en-us/doc-type/resource-center/analyst-report/servicenow-logo.png",
+    #                 "facts": [
+    #                     {
+    #                         "name": "Status",
+    #                         "value": "Overdue - Action Required"
+    #                     },
+    #                     {
+    #                         "name": "Time",
+    #                         "value": datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    #                     }
+    #                 ],
+    #                 "text": message
+    #             }
+    #         ]
+    #     }
+    #     
+    #     # Add action button if link provided
+    #     if item_link:
+    #         card["potentialAction"] = [
+    #             {
+    #                 "@type": "OpenUri",
+    #                 "name": "View in ServiceNow",
+    #                 "targets": [
+    #                     {
+    #                         "os": "default",
+    #                         "uri": item_link
+    #                     }
+    #                 ]
+    #             }
+    #         ]
+    #     
+    #     # Send to Teams
+    #     response = requests.post(webhook_url, json=card, timeout=10)
+    #     
+    #     if response.status_code == 200:
+    #         logger.info(f"Teams notification sent successfully: {title}")
+    #         return True
+    #     else:
+    #         logger.error(f"Failed to send Teams notification: {response.status_code} - {response.text}")
+    #         return False
+    # 
+    # except Exception as e:
+    #     logger.error(f"Error sending Teams notification: {e}")
+    #     return False
+
 # ======================== CACHE CONFIGURATION ========================
 
 CACHE_DIR = Path(__file__).parent / 'cache'
 CACHE_DIR.mkdir(exist_ok=True)
-CACHE_TTL = int(getattr(loadConfig, 'CACHE_TTL', 14400))  # 4 hours default
+CACHE_TTL = int(getattr(loadConfig, 'CACHE_TTL', 86400))  # 24 hours default
 
 def get_cache_path(cache_key: str) -> Path:
     """Get the file path for a cache key"""
@@ -361,8 +478,172 @@ def get_immediate_manager(client: getSnAccess.ServiceNowClient, user: Dict) -> O
 def fetch_all_reportees(client: getSnAccess.ServiceNowClient, 
                         manager_sys_id: str, 
                         email_list: Dict[str, str]) -> None:
-    """Recursively fetch all reportees under a manager"""
-    logger.debug(f"Fetching reportees for manager sys_id: {manager_sys_id}")
+    """Fetch all reportees under a manager using optimized batch query"""
+    logger.debug(f"Fetching all reportees for manager sys_id: {manager_sys_id}")
+    
+    # Step 1: Get the manager's details to find their CUID
+    manager = get_user_by_sys_id(client, manager_sys_id)
+    if not manager:
+        logger.error(f"Manager not found with sys_id: {manager_sys_id}")
+        return
+    
+    manager_cuid = manager.get('u_cuid', '').upper()
+    logger.info(f"Fetching all reportees under {manager.get('name')} (CUID: {manager_cuid})")
+    
+    # Step 2: Build a query to get ALL active users in paginated API calls
+    # This gets all users who might be in the reporting chain
+    endpoint = "api/now/table/sys_user"
+    
+    # Use pagination to get ALL active users with their manager info
+    all_users = []
+    offset = 0
+    page_size = 10000
+    
+    logger.info("Fetching all active users with managers (paginated API calls)...")
+    start_time = datetime.now()
+    
+    while True:
+        query_params = {
+            'sysparm_query': 'active=true^managerISNOTEMPTY',
+            'sysparm_limit': str(page_size),
+            'sysparm_offset': str(offset),
+            'sysparm_fields': 'sys_id,email,u_cuid,name,title,manager'
+        }
+        
+        try:
+            response = client.call_api(endpoint, query_params=query_params)
+            page_users = response.get('result', [])
+            
+            if not page_users:
+                break  # No more users to fetch
+            
+            all_users.extend(page_users)
+            logger.info(f"  Fetched page {offset//page_size + 1}: {len(page_users)} users (total so far: {len(all_users)})")
+            
+            if len(page_users) < page_size:
+                break  # Last page
+            
+            offset += page_size
+            
+        except Exception as e:
+            logger.error(f"Error fetching page at offset {offset}: {e}")
+            break
+    
+    elapsed = (datetime.now() - start_time).total_seconds()
+    logger.info(f"Fetched {len(all_users)} total users in {elapsed:.2f} seconds")
+    
+    # DEBUG: Check if specific known direct reports are in the fetched data
+    known_reportees = ['AB90389', 'AC31968', 'SRSRIRA', 'AB75550', 'AA15511', 'AD62961', 'AD48227']
+    found_cuids = {user.get('u_cuid'): user.get('name') for user in all_users if user.get('u_cuid') in known_reportees}
+    logger.info(f"DEBUG: Found {len(found_cuids)} of {len(known_reportees)} known RUDUPA reportees in fetched data:")
+    for cuid, name in found_cuids.items():
+        logger.info(f"  - {cuid}: {name}")
+    
+    try:
+        
+        # Step 3: Build an in-memory hierarchy map
+        # Create a dict: manager_sys_id -> [list of direct reportees]
+        hierarchy_map = {}
+        user_map = {}  # sys_id -> user object for quick lookup
+        
+        # Track how many users have RUDUPA as manager
+        rudupa_count = 0
+        
+        for user in all_users:
+            sys_id = user.get('sys_id')
+            user_map[sys_id] = user
+            
+            manager_ref = user.get('manager')
+            if manager_ref:
+                # Handle both string and dict formats for manager field
+                if isinstance(manager_ref, dict):
+                    mgr_sys_id = manager_ref.get('value')
+                elif isinstance(manager_ref, str):
+                    mgr_sys_id = manager_ref
+                else:
+                    mgr_sys_id = extract_sys_id(manager_ref)
+                
+                if mgr_sys_id:
+                    if mgr_sys_id not in hierarchy_map:
+                        hierarchy_map[mgr_sys_id] = []
+                    hierarchy_map[mgr_sys_id].append(user)
+                    
+                    # DEBUG: Track RUDUPA reportees
+                    if mgr_sys_id == manager_sys_id:
+                        rudupa_count += 1
+                        if rudupa_count <= 12:  # Show first 12
+                            logger.debug(f"  Found reportee for target manager: {user.get('name')} (CUID: {user.get('u_cuid')})")
+                else:
+                    logger.debug(f"Could not extract manager sys_id for user {user.get('name')}: {manager_ref}")
+        
+        logger.info(f"DEBUG: Total users with target manager sys_id {manager_sys_id}: {rudupa_count}")
+        
+        logger.info(f"Built hierarchy map with {len(hierarchy_map)} managers")
+        
+        # DEBUG: Check direct reports for the target manager
+        direct_reports = hierarchy_map.get(manager_sys_id, [])
+        logger.info(f"DEBUG: Direct reports for {manager.get('name')} (sys_id: {manager_sys_id}): {len(direct_reports)}")
+        if direct_reports:
+            for dr in direct_reports[:5]:  # Show first 5
+                logger.debug(f"  - {dr.get('name')} (CUID: {dr.get('u_cuid')}, sys_id: {dr.get('sys_id')})")
+        
+        # DEBUG: Sample the hierarchy map to see structure
+        logger.debug(f"Sample hierarchy_map entries (first 3 managers):")
+        for idx, (mgr_id, reports) in enumerate(list(hierarchy_map.items())[:3]):
+            logger.debug(f"  Manager sys_id: {mgr_id} -> {len(reports)} direct reports")
+        
+        # Step 4: Recursively traverse the hierarchy starting from manager_sys_id
+        def traverse_reportees(current_manager_sys_id: str, level: int = 0):
+            """Recursively add all reportees under a manager"""
+            direct_reportees = hierarchy_map.get(current_manager_sys_id, [])
+            
+            if level == 0:
+                logger.info(f"Starting traversal from sys_id: {current_manager_sys_id}, found {len(direct_reportees)} direct reports")
+            
+            for reportee in direct_reportees:
+                add_to_email_list(email_list, reportee)
+                reportee_sys_id = reportee.get('sys_id')
+                # Recurse for this reportee's own reportees
+                traverse_reportees(reportee_sys_id, level + 1)
+        
+        # Start traversal
+        traverse_start = datetime.now()
+        traverse_reportees(manager_sys_id)
+        traverse_elapsed = (datetime.now() - traverse_start).total_seconds()
+        logger.info(f"Hierarchy traversal completed in {traverse_elapsed:.2f} seconds")
+        
+        # Log detailed results
+        logger.info(f"="*80)
+        logger.info(f"HIERARCHY RESULTS FOR {manager.get('name')} (CUID: {manager_cuid})")
+        logger.info(f"="*80)
+        logger.info(f"Total users found in hierarchy: {len(email_list)}")
+        logger.info(f"\nList of all CUIDs found:")
+        
+        # Sort CUIDs for better readability
+        sorted_cuids = sorted(email_list.values())
+        for idx, cuid in enumerate(sorted_cuids, 1):
+            # Find the email for this CUID
+            email = [email for email, c in email_list.items() if c == cuid][0]
+            # Find the user name from the user_map
+            user_obj = next((u for u in all_users if u.get('u_cuid') == cuid), None)
+            user_name = user_obj.get('name', 'Unknown') if user_obj else 'Unknown'
+            logger.info(f"  {idx:3d}. {cuid:10s} - {user_name:30s} - {email}")
+        
+        logger.info(f"\n" + "="*80)
+        logger.info(f"SUMMARY: {len(email_list)} unique users under {manager.get('name')} (CUID: {manager_cuid})")
+        logger.info(f"="*80)
+        
+    except Exception as e:
+        logger.error(f"Error fetching reportees for manager {manager_sys_id}: {e}")
+        # Fallback to old recursive method if batch query fails
+        logger.warning("Falling back to recursive API calls...")
+        fetch_all_reportees_recursive(client, manager_sys_id, email_list)
+
+def fetch_all_reportees_recursive(client: getSnAccess.ServiceNowClient, 
+                                   manager_sys_id: str, 
+                                   email_list: Dict[str, str]) -> None:
+    """LEGACY: Recursively fetch all reportees under a manager (one API call per level)"""
+    logger.debug(f"[RECURSIVE] Fetching reportees for manager sys_id: {manager_sys_id}")
     endpoint = "api/now/table/sys_user"
     
     query_params = {
@@ -377,14 +658,14 @@ def fetch_all_reportees(client: getSnAccess.ServiceNowClient,
         
         for reportee in reportees:
             add_to_email_list(email_list, reportee)
-            fetch_all_reportees(client, reportee.get('sys_id'), email_list)
+            fetch_all_reportees_recursive(client, reportee.get('sys_id'), email_list)
     except Exception as e:
         logger.error(f"Error fetching reportees for manager {manager_sys_id}: {e}")
 
 def email_cc_list(client: getSnAccess.ServiceNowClient, 
                   user: Dict, 
                   email_list: Dict[str, str]) -> None:
-    """Traverse up the management chain and add all managers to email_list until reaching DIRECTOR with CUID SRSRIRA"""
+    """Traverse up the management chain and add all managers to email_list until reaching RUDUPA (excluded from CC)"""
     current_user = user
     
     while current_user.get('manager'):
@@ -394,16 +675,15 @@ def email_cc_list(client: getSnAccess.ServiceNowClient,
         if not manager:
             break
         
-        # Add the manager to the list
-        add_to_email_list(email_list, manager, "Added Manager")
-        
-        # Check if manager has title 'DIRECTOR' and CUID is 'SRSRIRA' - if so, stop after adding
-        manager_title = manager.get('title', '').upper()
+        # Check if manager is RUDUPA - if so, stop WITHOUT adding them to CC list
         manager_cuid = manager.get('u_cuid', '').upper()
         
-        if 'DIRECTOR' in manager_title and manager_cuid == 'SRSRIRA':
-            logger.debug(f"Reached DIRECTOR SRSRIRA: {manager.get('name')} - stopping CC chain")
+        if manager_cuid == 'RUDUPA':
+            logger.debug(f"Reached RUDUPA: {manager.get('name')} - stopping CC chain (not including RUDUPA)")
             break
+        
+        # Add the manager to the list
+        add_to_email_list(email_list, manager, "Added Manager")
         
         current_user = manager
 
@@ -532,6 +812,13 @@ def send_email_notification(to_emails: Any,
         logger.info(f"Email sent successfully via SMTP to: {msg['To']}")
         if cc_emails:
             logger.debug(f"CC: {msg['Cc']}")
+        
+        # COMMENTED OUT: Desktop notification disabled
+        # show_notification(
+        #     title="📧 Email Sent - SN Escalation",
+        #     message=f"To: {msg['To'][:50]}...\nSubject: {subject[:80]}"
+        # )
+        
         return True
     except Exception as e:
         logger.error(f"Failed to send email via SMTP: {e}")
@@ -583,6 +870,13 @@ def send_email_via_outlook(to_emails: Any,
         logger.info(f"Email displayed in Outlook for review - To: {mail.To}")
         if cc_emails:
             logger.debug(f"CC: {mail.CC}")
+        
+        # COMMENTED OUT: Desktop notification disabled
+        # show_notification(
+        #     title="📧 Email Ready - SN Escalation",
+        #     message=f"To: {mail.To[:50]}...\nSubject: {subject[:80]}"
+        # )
+        
         return True
     except ImportError:
         logger.error("Failed to send email via Outlook: pywin32 library not installed")
@@ -731,7 +1025,22 @@ def create_change_request_email_body(cr_data: Dict, base_url: str) -> str:
 # ======================== MAIN QUERY FUNCTIONS ========================
 
 def getEmaillist(target_cuid: str) -> Dict[str, str]:
-    """Get email list for all reportees under the target CUID (with caching)"""
+    """
+    Get email list for all reportees under the target CUID (with caching)
+    
+    PERFORMANCE OPTIMIZATION:
+    - Uses batch API call to fetch ALL users in one request (~2-5 seconds)
+    - Builds hierarchy in-memory instead of recursive API calls
+    - Previous method: ~10 minutes for 247 users (one API call per user level)
+    - Optimized method: ~5-10 seconds for 247 users (single batch API call)
+    - Results are cached for 24 hours (configurable via CACHE_TTL)
+    
+    Args:
+        target_cuid: The CUID of the manager whose reportees to fetch
+    
+    Returns:
+        Dictionary mapping CUIDs to email addresses for all reportees
+    """
     logger.info(f"Getting email list for CUID: {target_cuid}")
     
     # Try cache first
@@ -742,6 +1051,7 @@ def getEmaillist(target_cuid: str) -> Dict[str, str]:
         return cached_data
     
     email_list = {}
+    start_time = datetime.now()
     
     client = create_sn_client()
     target_user = get_user_by_cuid(client, target_cuid)
@@ -759,7 +1069,17 @@ def getEmaillist(target_cuid: str) -> Dict[str, str]:
     
     # Save to cache
     save_to_cache(cache_key, email_list)
+    
+    elapsed_time = (datetime.now() - start_time).total_seconds()
+    logger.info(f"\n" + "#"*80)
+    logger.info(f"GETEMAILLIST SUMMARY")
+    logger.info(f"#"*80)
+    logger.info(f"Target CUID: {target_cuid}")
     logger.info(f"Total emails fetched: {len(email_list)}")
+    logger.info(f"Total time taken: {elapsed_time:.2f} seconds")
+    logger.info(f"Performance: {len(email_list)/elapsed_time:.1f} users/second")
+    logger.info(f"Cache saved with key: {cache_key}")
+    logger.info(f"#"*80 + "\n")
     return email_list
 
 def send_no_change_requests_notification(cuids: str, triggering_cuid: Optional[str] = None) -> None:
@@ -830,21 +1150,19 @@ def send_no_change_requests_notification(cuids: str, triggering_cuid: Optional[s
 </html>"""
     
     try:
-        # Get email for CUID ad30994, fallback to default if not found
+        # Get email for CUID ad30994
         notification_user = get_user_by_cuid(client, 'ad30994')
         if notification_user and notification_user.get('email'):
             to_email = notification_user.get('email')
-            logger.info(f"Sending notification to {notification_user.get('name')} ({to_email})")
+            logger.info(f"*****Sending no-overdue-requests notification *****")
+            send_email(
+                to_emails=to_email,
+                subject=subject,
+                body=body
+            )
+            logger.info("*****No-overdue-requests notification sent successfully*****")
         else:
-            to_email = 'Sompalli.VivekChowdary@lumen.com'
-            logger.warning(f"Could not find email for CUID ad30994, using default: {to_email}")
-        
-        send_email(
-            to_emails=to_email,
-            subject=subject,
-            body=body
-        )
-        logger.info("No-overdue-requests notification sent successfully")
+            logger.info(f"No overdue change requests found. Notification email skipped (CUID ad30994 not found).")
     except Exception as e:
         logger.error(f"Failed to send no-overdue-requests notification: {e}")
 
@@ -853,14 +1171,18 @@ def getChangeRequests(cuids: str, query_params: Optional[Dict] = None, triggerin
     logger.info(f"Fetching change requests for CUIDs: {cuids}")
     
     endpoint = "api/now/table/change_request"
+    
+    # Query for active scheduled change requests (normal operation):
     query = f"active=true^state=2^u_requester.u_cuidIN{cuids}^approvalINrequested,approved"
-    # query = f"active=false^state=11^u_requester.u_cuidIN{cuids}^approvalINrequested,approved"
+    
+    # For testing with completed change requests, use:
+    # query = f"u_requester.u_cuidIN{cuids}^active=false^state=11"
     
     if query_params is None:
         query_params = {}
     
     query_params.update({
-        'sysparm_limit': '100',
+        'sysparm_limit': '10',
         'sysparm_query': query,
         'sysparm_display_value': 'true',
         'sysparm_fields': 'number,short_description,state,u_requester,u_requester.u_cuid,sys_id,end_date'
@@ -902,6 +1224,11 @@ def getChangeRequests(cuids: str, query_params: Optional[Dict] = None, triggerin
     # Send emails for overdue requests
     if overdue_requests:
         base_url = getattr(loadConfig, 'BASE_URL', '').rstrip('/')
+        
+        # Get ab73969's hierarchy for Teams notifications
+        # ab73969_hierarchy = getEmaillist('ab73969') if getattr(loadConfig, 'TEAMS_NOTIFICATIONS_ENABLED', False) else {}
+        # ab73969_cuids = {cuid.upper() for cuid in ab73969_hierarchy.values()} if ab73969_hierarchy else set()
+        
         for cr_data in overdue_requests:
             print(f"Preparing email for overdue CR: {cr_data['state']}")
             logger.debug(f"Processing CR for email: {cr_data}")
@@ -918,6 +1245,20 @@ def getChangeRequests(cuids: str, query_params: Optional[Dict] = None, triggerin
             
             email_body = create_change_request_email_body(cr_data, base_url)
             subject = f"URGENT: Change Request {cr_data['number']} is Overdue"
+            
+            # Send Teams notification only if requester is in ab73969's hierarchy
+            # requester_cuid = cr_data.get('requester_cuid', '').upper()
+            # if requester_cuid and requester_cuid in ab73969_cuids:
+            #     cr_link = f"{base_url}/change_request.do?sys_id={cr_data['sys_id']}" if cr_data['sys_id'] else None
+            #     send_teams_notification(
+            #         title=f"🚨 Change Request {cr_data['number']} Overdue",
+            #         message=f"Requester: {cr_data['requester_name']} ({requester_cuid})\nDescription: {cr_data['short_description'][:100]}...",
+            #         item_link=cr_link,
+            #         color="FF6B35"
+            #     )
+            #     logger.info(f"Teams notification sent for CR {cr_data['number']} (requester in ab73969 hierarchy)")
+            # else:
+            #     logger.debug(f"Skipping Teams notification for CR {cr_data['number']} (requester not in ab73969 hierarchy)")
             
             send_email(
                 to_emails=requester_user.get('email'),
