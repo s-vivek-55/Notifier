@@ -218,9 +218,9 @@ pipeline {
                                 --from-literal=DEFAULT_CUID='${params.DEFAULT_CUID}' \\
                                 --from-literal=EMAIL_METHOD='${params.EMAIL_METHOD}' \\
                                 --from-literal=DEBUG_MODE='${params.DEBUG_MODE}' \\
-                                --from-literal=SN_BASE_URL='\$SN_BASE_URL' \\
-                                --from-literal=EMAIL_FROM='\$EMAIL_FROM' \\
-                                --from-literal=SMTP_SERVER='\$SMTP_SERVER' \\
+                                --from-literal=SN_BASE_URL="\$SN_BASE_URL" \\
+                                --from-literal=EMAIL_FROM="\$EMAIL_FROM" \\
+                                --from-literal=SMTP_SERVER="\$SMTP_SERVER" \\
                                 --from-literal=SMTP_PORT='25' \\
                                 --from-literal=CACHE_TTL='86400' \\
                                 -n ${env.K8S_NAMESPACE} \\
