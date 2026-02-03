@@ -70,7 +70,6 @@ SN-Notifier/
 │       ├── cronjob.yaml         # Scheduled execution
 │       ├── manual-pod.yaml      # Manual execution
 │       ├── pvc.yaml             # Storage configuration
-│       └── README.md            # Deployment guide
 └── README.md                    # This file
 ```
 
