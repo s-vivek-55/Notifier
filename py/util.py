@@ -809,7 +809,7 @@ def send_email_notification(to_emails: Any,
                 server.login(smtp_user, smtp_password)
             server.sendmail(from_email, all_recipients, msg.as_string())
         
-        logger.info(f"Email sent successfully via SMTP to: {msg['To']}")
+        logger.debug(f"Email sent successfully via SMTP to: {msg['To']}")
         if cc_emails:
             logger.debug(f"CC: {msg['Cc']}")
         
