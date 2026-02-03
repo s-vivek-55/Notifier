@@ -23,7 +23,7 @@ import util
 
 
 if __name__ == "__main__":
-    # Handle command line: python app.py cuid=AB73969
+    # Handle command line: python app.py cuid=RUDUPA
     cmd_cuid = next((arg.split('=')[1] for arg in sys.argv if arg.startswith("cuid=")), None)
 
     if cmd_cuid is None:

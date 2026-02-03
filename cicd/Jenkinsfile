@@ -117,7 +117,7 @@ pipeline {
         string(
             name: 'DEFAULT_CUID',
             // defaultValue: 'SRSRIRA',
-            defaultValue:'ab73969',
+            defaultValue:'RUDUPA',
             description: 'Default CUID for ServiceNow queries'
         )
         choice(

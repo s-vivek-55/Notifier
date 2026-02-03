@@ -4,7 +4,7 @@ from dotenv import load_dotenv
 # Load variables from .env file (if it exists)
 load_dotenv()
 #Default cuid
-DEFAULT_CUID = os.getenv('DEFAULT_CUID', 'ab73969').upper()
+DEFAULT_CUID = os.getenv('DEFAULT_CUID', 'RUDUPA').upper()
 
 # Access variables
 TENANT_ID = os.getenv('SN_TENANT_ID')
