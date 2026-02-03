@@ -1,5 +1,8 @@
 import requests
 import time
+import logging
+
+logger = logging.getLogger(__name__)
 
 class ServiceNowClient:
     def __init__(self, tenant_id, client_id, client_secret, resource_url):
@@ -16,10 +19,10 @@ class ServiceNowClient:
         """Fetches a new token if the current one is missing or expired."""
         # Check if token is still valid (with a 60-second buffer)
         if self.access_token and time.time() < self.expires_at - 60:
-            # print( "Token is still valid.")
-            # print("expires at:"+ str(self.expires_at)+", current time:"+ str(time.time()))
+            logger.debug("Token is still valid, reusing existing token")
             return self.access_token
-        print("Fetching new access token...")
+        
+        logger.info("Fetching new access token from Microsoft OAuth...")
         payload = {
             'grant_type': 'client_credentials',
             'client_id': self.client_id,
@@ -36,6 +39,7 @@ class ServiceNowClient:
         # 'expires_in' is usually 3600 seconds
         self.expires_at = time.time() + data['expires_in']
         
+        logger.info(f"Access token successfully generated (expires in {data['expires_in']} seconds)")
         return self.access_token
 
     def call_api(self, endpoint, query_params=None):
@@ -51,7 +55,7 @@ class ServiceNowClient:
         
         # If token expired unexpectedly (401), clear token and retry once
         if response.status_code == 401:
-            print("Token expired unexpectedly. Retrying...")
+            logger.warning("Token expired unexpectedly (401), refreshing token and retrying...")
             self.access_token = None
             return self.call_api(endpoint)
             

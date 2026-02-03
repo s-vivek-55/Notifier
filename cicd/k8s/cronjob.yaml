@@ -4,10 +4,10 @@ metadata:
   name: sn-notifier
   namespace: tag-dev
 spec:
-  # Run every 2 hours at minute 0 IST (minute 30 UTC due to IST = UTC+5:30)
-  # IST: 00:00, 02:00, 04:00, 06:00, 08:00, 10:00, 12:00, 14:00, 16:00, 18:00, 20:00, 22:00
-  # UTC: 18:30, 20:30, 22:30, 00:30, 02:30, 04:30, 06:30, 08:30, 10:30, 12:30, 14:30, 16:30
-  schedule: "30 */2 * * *"
+  # Run every 8 hours at minute 30 IST (minute 0 UTC due to IST = UTC+5:30)
+  # IST: 00:30, 08:30, 16:30
+  # UTC: 18:00, 02:00, 10:00
+  schedule: "30 */8 * * *"
   successfulJobsHistoryLimit: 3
   failedJobsHistoryLimit: 3
   concurrencyPolicy: Forbid  # Don't run concurrent jobs
@@ -23,12 +23,12 @@ spec:
           securityContext:
             runAsUser: 1000
             runAsGroup: 1000
-            fsGroup: 1000  # Ensures PVC is writable by user 1000
+            fsGroup: 1000  
           imagePullSecrets:
           - name: nexus-reg-secret
           containers:
           - name: sn-notifier
-            image: your-registry/sn-notifier:latest  # Update with your actual image
+            image: your-registry/sn-notifier:latest 
             imagePullPolicy: Always
             envFrom:
             - configMapRef:
